@@ -631,12 +631,25 @@ async function callLLM(messages){
     let detail = ""; try { const j = await res.json(); detail = j.error?.message || JSON.stringify(j).slice(0,200); } catch(e){}
     const msg = { 401: "The API key was rejected. Check it in Settings.", 403: "This key isn't allowed to use that model.",
                   404: "Model not found. Check the model name in Settings.", 429: "Rate limit reached (common on free tiers). Wait a minute, then retry." }[res.status];
-    throw new Error((msg || ("The AI service returned an error (" + res.status + ").")) + (detail ? " Details: " + detail : ""));
+    throw new Error((msg || ("The AI service returned an error (" + res.status + ").")) + (res.status === 401 ? keyHint() : "") + (detail ? " Details: " + detail : ""));
   }
   const data = await res.json();
   let c = data.choices?.[0]?.message?.content ?? "";
   if (Array.isArray(c)) c = c.map(p => p.text || "").join("");
   return String(c).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+
+// Explains a rejected key: the most common causes are a key from another provider or a partial copy.
+const KEY_PREFIX = { groq: ["gsk_", "Groq"], openrouter: ["sk-or-", "OpenRouter"], openai: ["sk-", "OpenAI"] };
+function keyHint(){
+  const k = settings.key || "", p = KEY_PREFIX[settings.provider];
+  if (/\s/.test(k)) return " The key contains a space or line break. Copy it again.";
+  const kind = k.startsWith("gsk_") ? "groq" : k.startsWith("sk-or-") ? "openrouter" : k.startsWith("sk-") ? "openai" : "";
+  if (kind && kind !== settings.provider && settings.provider !== "custom")
+    return " This looks like a " + KEY_PREFIX[kind][1] + " key, but the provider is set to " + (p ? p[1] : settings.provider) + ". Change the provider in Settings.";
+  if (p && !k.startsWith(p[0])) return " " + p[1] + " keys start with " + p[0] + ". This one doesn't, so it may be from another site or only partly copied.";
+  if (settings.provider === "groq" && k.length < 50) return " The key looks too short. It may have been cut off when copying. Create a new key and use the copy button.";
+  return " Create a new key and paste it again using the copy button.";
 }
 
 /* ---------- parse patient reply + hidden state ---------- */
