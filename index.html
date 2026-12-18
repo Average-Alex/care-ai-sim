@@ -377,20 +377,36 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
     <div style="margin-bottom:16px"><button class="btn ghost small" id="btnTest">Test connection</button><span class="testout" id="testOut"></span></div>
 
     <h3>Voice</h3>
+    <div class="field"><label for="sVoice">Voice engine</label>
+      <select id="sVoice">
+        <option value="gemini">Google voices: most natural, with accent and emotion (free, daily limit)</option>
+        <option value="kokoro">Kokoro: natural voice that runs on this computer, no limits (English only)</option>
+        <option value="browser">Basic browser voice</option>
+        <option value="off">Off (text only)</option>
+      </select>
+    </div>
+    <label class="check" id="kokoroBackupRow"><input type="checkbox" id="sKokoroBackup"> When Google's voices are busy, switch to Kokoro instead of the robotic browser voice</label>
     <div class="row">
-      <div class="field"><label for="sVoice">Ricardo's voice</label>
-        <select id="sVoice"><option value="natural">Natural human voice (Google, free)</option><option value="browser">Basic browser voice</option><option value="off">Off (text only)</option></select>
-      </div>
-      <div class="field"><label for="sVoiceName">Voice</label>
+      <div class="field"><label for="sVoiceName">Ricardo's voice</label>
         <div style="display:flex;gap:6px"><select id="sVoiceName"></select><button class="btn ghost small" id="btnHear" type="button">Hear</button></div>
       </div>
+      <div class="field"><label for="sInterpVoiceName">Interpreter's voice</label>
+        <div style="display:flex;gap:6px"><select id="sInterpVoiceName"></select><button class="btn ghost small" id="btnHearInterp" type="button">Hear</button></div>
+      </div>
     </div>
+    <div class="help" id="kokoroStatus" style="margin:-6px 0 10px"></div>
     <div class="field" id="voiceKeyField">
       <label for="sVoiceKey">Google Gemini key for the natural voice</label>
       <input id="sVoiceKey" type="password" autocomplete="off" placeholder="Paste a free key from aistudio.google.com/apikey">
       <div class="help">Needed only because the AI provider above isn't Google Gemini. Free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Without it, the basic browser voice is used.</div>
     </div>
-    <label class="check"><input type="checkbox" id="sFace"> Show Ricardo's 3D face (turn off on slow computers)</label>
+    <h3>3D patient</h3>
+    <label class="check"><input type="checkbox" id="sFace"> Show Ricardo's 3D face and body</label>
+    <div class="field" style="margin-top:6px"><label for="sGfx">Graphics quality</label>
+      <select id="sGfx"><option value="high">High: realistic skin, shadows and lighting (needs a good graphics card)</option><option value="standard">Standard: lighter, for laptops and older computers</option></select>
+      <div class="help">Changes apply after reloading the page.</div>
+    </div>
+    <h3>Talking</h3>
     <label class="check"><input type="checkbox" id="sInterpVoice"> The interpreter reads the English translation aloud</label>
     <label class="check"><input type="checkbox" id="sHandsFree"> Hands-free: the microphone turns on again after Ricardo finishes speaking</label>
     <label class="check"><input type="checkbox" id="sAutoSend"> Send automatically when I stop speaking</label>
@@ -463,11 +479,15 @@ const PRESETS = {
 };
 
 const DEFAULTS = { provider: "gemini", base: PRESETS.gemini.base, model: PRESETS.gemini.model, effort: "low", key: "",
-  face: true, voice: "natural", voiceName: "Algieba", voiceKey: "", interpVoice: true, handsFree: false, autoSend: true, sttLang: "en-US", fac: false, notes: "", minutes: 15, keys: {} };
+  face: true, gfx: "high", voice: "gemini", voiceName: "Algieba", interpVoiceName: "Kore", kokoroVoice: "am_michael", kokoroInterp: "af_heart",
+  kokoroBackup: true, voiceKey: "", interpVoice: true, handsFree: false, autoSend: true, sttLang: "en-US", fac: false, notes: "", minutes: 15, keys: {} };
 
 function loadSettings(){
-  try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("careai.settings") || "{}")); }
-  catch(e){ return Object.assign({}, DEFAULTS); }
+  let s;
+  try { s = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("careai.settings") || "{}")); }
+  catch(e){ s = Object.assign({}, DEFAULTS); }
+  if (s.voice === "natural") s.voice = "gemini";   // older setting name
+  return s;
 }
 let settings = loadSettings();
 function saveSettings(){ localStorage.setItem("careai.settings", JSON.stringify(settings)); }
@@ -599,8 +619,10 @@ LOWERS: rushing; rapid-fire closed questions or a checklist tone; jargon; false 
 
 === RESPONSE FORMAT (mandatory) ===
 Write only Ricardo's spoken reply (plus at most one *nonverbal cue*). Then a new line containing exactly <<STATE>> followed by one line of JSON:
-{"trust":<0-100>,"level":<1-4, the deepest layer now open>,"disclosed":["P.."],"moves":["..."],"note":"<12 words max: why trust changed>"}
+{"trust":<0-100>,"level":<1-4, the deepest layer now open>,"disclosed":["P.."],"moves":["..."],"emotion":"<emotion>","intensity":<0.1-1>,"gesture":"<gesture>","note":"<12 words max: why trust changed>"}
 - "disclosed": only codes whose content you actually revealed in THIS reply (empty list if none).
+- "emotion": how he really feels while saying this reply, one of: calm, amused, happy, grateful, hopeful, anxious, worried, sad, tearful, irritated, angry, pain, tired, embarrassed, surprised, confused, neutral. When he is putting on a brave, cheerful front, give the feeling underneath with a low intensity (e.g. worried 0.3). "intensity": 0.1 (barely shows) to 1 (overwhelming).
+- "gesture": usually "none". Use one only when it fits the moment naturally, as a real post-operative patient would: cough or clear_throat now and then (sore after abdominal surgery, dry hospital air; if the nurse asks him to cough or breathe deeply, he does), wince when he moves or laughs, rub_nose or look_away when uncomfortable or avoiding a topic, thoughtful when weighing a question, shrug when brushing something off, sigh when tired or sad, laugh at his own joke, nod when agreeing, shake_head when disagreeing, scratch_head or touch_hair when unsure, yawn rarely (he slept badly). Sneeze at most once in a whole conversation. One of: none, cough, clear_throat, sneeze, rub_nose, scratch_head, touch_hair, yawn, shrug, thoughtful, look_away, laugh, nod, shake_head, wince, sigh.
 - "moves": what the nurse's latest message did, chosen from: introduction, identity_check, permission, open_question, closed_question, empathy, reflection, silence, symptom_assessment, understanding_check, teach_back, plain_explanation, jargon, false_reassurance, scope_error, interpreter_offer, autonomy_respect, pressure, referral, discharge_teaching, closure, safety_check.
 Write nothing after the JSON.`;
 
@@ -652,7 +674,8 @@ Return ONLY a JSON object, no markdown fences, with this shape:
 let S;
 function resetState(){
   S = { msgs: [], trust: 35, level: 1, disclosed: new Set(), moves: [], note: "", firstGeneralDone: false,
-        interpreter: false, startedAt: 0, ended: false, busy: false, timerId: null, warned: false, lastError: null };
+        interpreter: false, startedAt: 0, ended: false, busy: false, timerId: null, warned: false, lastError: null,
+        emotion: "calm", intensity: 0.5, gesture: "none" };
 }
 resetState();
 
@@ -795,6 +818,9 @@ function applyState(st){
   if (Array.isArray(st.moves)) S.moves.push(...st.moves.map(String));
   if (st.note) S.note = String(st.note);
   if (S.moves.includes("interpreter_offer")) S.interpreter = true;
+  if (typeof st.emotion === "string" && st.emotion.trim()) S.emotion = st.emotion.trim().toLowerCase();
+  const inten = Number(st.intensity); if (Number.isFinite(inten)) S.intensity = Math.max(0.1, Math.min(1, inten));
+  S.gesture = typeof st.gesture === "string" ? st.gesture.trim().toLowerCase() : "none";
   renderFac();
 }
 
@@ -872,8 +898,20 @@ async function patientTurn(){
     if (!reply) throw new Error("The AI sent an empty reply. Try again.");
     applyState(state);
     if (/everything is looking good/i.test(reply)) S.firstGeneralDone = true;
+    // Emotion and body language: a cough or sneeze plays first (while his voice is being made), others during speech.
+    const face = window.RicardoFace;
+    let before = Promise.resolve();
+    if (face && face.ready){
+      face.setEmotion(S.emotion, S.intensity);
+      // the state's gesture plus any his written cues describe (e.g. "*winces*" ... "*gives a small cough*"), at most two
+      const names = [S.gesture && S.gesture !== "none" ? S.gesture : null, ...splitSpoken(reply).moods.map(c => face.cueGesture(c))];
+      for (const n of [...new Set(names.filter(Boolean))].slice(0, 2)){
+        if (face.isPreGesture(n)) before = before.then(() => face.gesture(n).done);   // coughs and sneezes one after another
+        else face.gesture(n);
+      }
+    }
     // Show his words when his voice starts, so text and speech arrive together (but never wait more than 8 s).
-    const sp = speak(reply);
+    const sp = speak(reply, { waitFor: before });
     await Promise.race([sp.ready, new Promise(r => setTimeout(r, 8000))]);
     typing(false);
     addMsg("patient", reply);
@@ -920,6 +958,9 @@ function startScenario(){
   S.timerId = setInterval(tick, 1000); tick();
   addNote("You are in Room 412. Ricardo is sitting upright in bed in a hospital gown, IV tubing visible, a cup of hospital coffee on the tray table.");
   ensureAudio(); // the "Enter the room" click lets the page play audio from now on
+  // Start downloading the Kokoro voice in the background if it is the main voice or the backup.
+  if (settings.voice === "kokoro" || (settings.voice === "gemini" && settings.kokoroBackup)) kokoroStart();
+  if (window.RicardoFace && window.RicardoFace.ready) window.RicardoFace.setEmotion("calm", 0.5);
   const hello = "*looks up from a stack of field notes and smiles* Hello, good morning.";
   addMsg("patient", hello);
   speak(hello).done.then(finished => { if (finished && settings.handsFree && !S.ended && !S.busy) startMic(); });
@@ -934,7 +975,7 @@ function initFace(){
   if (!settings.face || !F || F._started) return;
   F._started = true;
   if (voiceAnalyser) F.setAnalyser(voiceAnalyser);
-  F.init(stage);
+  F.init(stage, { quality: settings.gfx });
 }
 window.addEventListener("ricardo-face-module", initFace);
 window.addEventListener("ricardo-face-ready", () => { const l = $("stageLoad"); if (l) l.remove(); });
@@ -1048,25 +1089,42 @@ function downloadTranscript(){
 }
 
 /* ---------- voice out ----------
-   "natural" uses Google's Gemini speech models (free tier, roughly 10 clips a minute per model, measured
-   Dec 2026). The 3.1 and 2.5 speech models follow a spoken direction (mood, accent) without reading it
-   aloud; the 3.8 speech models read directions aloud, so they only ever get the bare words. If every
-   model fails or is rate-limited, the browser's own voice is used for that sentence. */
+   Voice engines, best first:
+   - "gemini": Google's Gemini speech models (free tier, a few to ~10 clips a minute per model, measured Dec 2026).
+     The 3.1 and 2.5 speech models follow a spoken direction (accent, emotion) without reading it aloud; the 3.8
+     ones read directions aloud, so they only get the bare words. One request per reply, to stretch the quota.
+   - "kokoro": Kokoro-82M (Apache-2.0, via kokoro-js), a natural voice that runs on this computer (on the graphics
+     card when WebGPU is available). No limits, English only. Also the backup when Google is busy, so the
+     robotic browser voice is only a last resort.
+   - "browser": the browser's own voice.
+   Every role (the patient and the interpreter) has its own voice in each engine. */
 const TTS_MODELS = [["gemini-3.1-flash-tts-preview", true], ["gemini-2.5-flash-preview-tts", true], ["gemini-3.8-flash-lite-tts", false]];
 const INTERP_TTS = [["gemini-3.8-flash-lite-tts", false], ["gemini-3.1-flash-tts-preview", true], ["gemini-2.5-flash-preview-tts", true]];
 const VOICES = [["Algieba", "smooth, warm"], ["Umbriel", "easy-going"], ["Achird", "friendly"], ["Charon", "calm"],
                 ["Algenib", "gravelly"], ["Iapetus", "clear"], ["Sadaltager", "knowledgeable"], ["Schedar", "even"]];
+const INTERP_VOICES = [["Kore", "firm, clear"], ["Aoede", "breezy"], ["Sulafat", "warm"], ["Achernar", "soft"], ["Leda", "youthful"], ["Vindemiatrix", "gentle"]];
+const KOKORO_VOICES = [["am_michael", "Michael (warm)"], ["am_fenrir", "Fenrir (deep)"], ["am_puck", "Puck (lively)"], ["am_eric", "Eric"],
+                       ["am_onyx", "Onyx (low)"], ["bm_george", "George (British, older)"], ["bm_lewis", "Lewis (British)"]];
+const KOKORO_INTERP_VOICES = [["af_heart", "Heart (warm)"], ["af_bella", "Bella"], ["af_nicole", "Nicole (soft)"], ["af_sarah", "Sarah"], ["bf_emma", "Emma (British)"]];
 const INTERP_DIRECTION = "Speak as a professional medical interpreter: calm, neutral and clear, American English. Say only this: ";
+const EMOTION_VOICE = { calm: "relaxed and warm", amused: "amused, smiling as he talks", happy: "warm and pleased", grateful: "touched and grateful",
+  hopeful: "hopeful", anxious: "anxious, a little tight and quick", worried: "worried", sad: "sad, quiet and slower", tearful: "close to tears, voice wavering, halting",
+  irritated: "irritated and clipped", angry: "angry but controlled", pain: "in pain, strained, catching his breath", tired: "tired, low energy",
+  embarrassed: "embarrassed, a bit sheepish", surprised: "surprised", confused: "puzzled", neutral: "" };
+const KOKORO_SPEED = { sad: 0.9, tearful: 0.86, tired: 0.9, pain: 0.92, anxious: 1.06, amused: 1.03 };
 const ttsCooldown = {};
 let audioCtx = null, curSource = null, speakToken = 0;
 
-function ricardoDirection(mood){
+function patientDirection(mood){
+  const e = EMOTION_VOICE[S.emotion] || "";
   return "Speak as Ricardo, a warm 52-year-old man from Córdoba, Argentina, recovering in a hospital bed four days after major surgery. " +
-    "Natural, conversational and unhurried, a little tired, like a real person talking to his nurse, with human pauses where the punctuation suggests them. " +
-    "Soft Argentine accent in English; native rioplatense Spanish for Spanish words. " + (mood ? "In this moment: " + mood + ". " : "") + "Say only this: ";
+    "Natural, conversational and unhurried, like a real person talking to his nurse, with human pauses where the punctuation suggests them. " +
+    "Soft Argentine accent in English; native rioplatense Spanish for Spanish words. " +
+    (e ? "He feels " + e + (S.intensity > 0.7 ? ", strongly" : S.intensity < 0.35 ? ", but he is hiding it" : "") + ". " : "") +
+    (mood ? "In this moment: " + mood + ". " : "") + "Say only this: ";
 }
 function voiceKey(){ return settings.provider === "gemini" ? settings.key : (settings.voiceKey || (settings.keys || {}).gemini || ""); }
-// His voice goes through an analyser so the 3D face can move its mouth with the sound.
+// His voice goes through an analyser so the 3D face can follow its loudness.
 let voiceAnalyser = null;
 function ensureAudio(){
   if (!audioCtx){
@@ -1090,15 +1148,18 @@ async function toAudioBuffer(inline){
   for (let i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
   return buf;
 }
-async function geminiSpeech(text, voice, direction, models){
+// deadline: a Date.now() time after which we stop trying (so he is never silent for long).
+async function geminiSpeech(text, voice, direction, models, deadline = Date.now() + 20000){
   const key = voiceKey();
   if (!key || !ensureAudio()) return null;
   for (const [m, directed] of models){
     if ((ttsCooldown[m] || 0) > Date.now()) continue;
+    const left = deadline - Date.now();
+    if (left < 1500) break;
     const body = { contents: [{ parts: [{ text: directed ? direction + text : text }] }],
       generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } };
     try {
-      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), Math.min(20000, left));
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent",
         { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body), signal: ctl.signal })
         .finally(() => clearTimeout(t));
@@ -1109,12 +1170,105 @@ async function geminiSpeech(text, voice, direction, models){
   }
   return null;
 }
-function playBuffer(buf, token){
+
+/* ---------- Kokoro: natural voice running on this computer, in a background worker ---------- */
+let kokoro = null;
+function kokoroStart(){
+  if (kokoro) return kokoro;
+  const src = `import { KokoroTTS } from "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js";
+let tts = null;
+const ready = (async () => {
+  let device = "wasm", dtype = "q8";
+  try { if (self.navigator.gpu && await navigator.gpu.requestAdapter()) { device = "webgpu"; dtype = "fp32"; } } catch (e) {}
+  tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype, device,
+    progress_callback: p => { if (p.status === "progress" && /onnx/.test(p.file || "")) postMessage({ type: "progress", progress: p.progress }); } });
+  await tts.generate("Hello there.", { voice: "am_michael" });   // warm-up: the first run compiles the GPU shaders
+  postMessage({ type: "ready", device });
+})().catch(e => postMessage({ type: "failed", message: String((e && e.message) || e) }));
+onmessage = async (e) => {
+  const { id, text, voice, speed } = e.data;
+  try {
+    await ready; if (!tts) throw new Error("voice model not loaded");
+    const a = await tts.generate(text, { voice, speed: speed || 1 });
+    postMessage({ type: "audio", id, audio: a.audio, rate: a.sampling_rate }, [a.audio.buffer]);
+  } catch (err) { postMessage({ type: "error", id, message: String((err && err.message) || err) }); }
+};`;
+  let w;
+  try { w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })), { type: "module" }); }
+  catch(e){ kokoro = { status: "failed", error: e.message, ready: Promise.resolve(false) }; updateKokoroStatus(); return kokoro; }
+  let seq = 0, res;
+  kokoro = { worker: w, pending: new Map(), status: "loading", progress: 0, device: "", next: () => ++seq, ready: new Promise(r => res = r) };
+  w.onmessage = (e) => {
+    const d = e.data;
+    if (d.type === "progress"){ kokoro.progress = d.progress; updateKokoroStatus(); }
+    else if (d.type === "ready"){ kokoro.status = "ready"; kokoro.device = d.device; res(true); updateKokoroStatus(); }
+    else if (d.type === "failed"){ kokoro.status = "failed"; kokoro.error = d.message; res(false); updateKokoroStatus(); }
+    else { const p = kokoro.pending.get(d.id); if (p){ kokoro.pending.delete(d.id); if (d.type === "audio") p.resolve(d); else p.reject(new Error(d.message)); } }
+  };
+  w.onerror = (e) => { kokoro.status = "failed"; kokoro.error = e.message || "could not start"; res(false); updateKokoroStatus(); };
+  updateKokoroStatus();
+  return kokoro;
+}
+function updateKokoroStatus(){
+  const el = $("kokoroStatus"); if (!el) return;
+  if (!kokoro) { el.textContent = ""; return; }
+  el.textContent = kokoro.status === "ready" ? "Kokoro voice ready (" + (kokoro.device === "webgpu" ? "on the graphics card" : "on the processor") + ")."
+    : kokoro.status === "failed" ? "Kokoro voice couldn't load: " + kokoro.error
+    : (kokoro.progress || 0) >= 100 ? "Preparing the Kokoro voice…"
+    : "Downloading the Kokoro voice (one time, about 90 to 330 MB)… " + Math.round(kokoro.progress || 0) + "%";
+}
+// wait: whether to wait (up to 10 s) for the model to finish loading (yes when Kokoro is the main voice);
+// after that this reply uses another voice, so Ricardo is never left silent.
+async function kokoroSpeech(text, voice, speed, wait){
+  const k = kokoroStart();
+  if (k.status !== "ready"){
+    if (!wait) return null;
+    const ok = await Promise.race([k.ready, new Promise(r => setTimeout(() => r(false), 10000))]);
+    if (!ok) return null;
+  }
+  if (!ensureAudio()) return null;
+  const id = k.next();
+  const d = await new Promise((resolve, reject) => {
+    k.pending.set(id, { resolve, reject });
+    k.worker.postMessage({ id, text, voice, speed });
+    setTimeout(() => { if (k.pending.has(id)){ k.pending.delete(id); reject(new Error("timeout")); } }, 30000);
+  }).catch(() => null);
+  if (!d || !d.audio || !d.audio.length) return null;
+  const buf = audioCtx.createBuffer(1, d.audio.length, d.rate); buf.copyToChannel(d.audio, 0);
+  return buf;
+}
+
+// Picks the engine for one piece of speech; null means "use the browser voice".
+async function synth(seg, mood){
+  // Kokoro as main voice: Google covers for it while it is still loading (if there is a Gemini key).
+  const engines = settings.voice === "kokoro" ? ["kokoro", "gemini"] : settings.voice === "gemini" ? (settings.kokoroBackup ? ["gemini", "kokoro"] : ["gemini"]) : [];
+  const deadline = Date.now() + 15000;   // after this, the browser voice speaks rather than leave him silent
+  for (const eng of engines){
+    if (Date.now() > deadline - 1500) break;
+    if (eng === "gemini"){
+      const b = seg.interp ? await geminiSpeech(seg.text, settings.interpVoiceName || "Kore", INTERP_DIRECTION, INTERP_TTS, deadline)
+                           : await geminiSpeech(seg.text, settings.voiceName || "Algieba", patientDirection(mood), TTS_MODELS, deadline);
+      if (b) return b;
+    } else if (eng === "kokoro" && !looksSpanish(seg.text)){
+      // as main voice, wait for it to finish loading only if Google can't cover for it
+      const wait = settings.voice === "kokoro" && !voiceKey();
+      const b = await kokoroSpeech(seg.text, seg.interp ? (settings.kokoroInterp || "af_heart") : (settings.kokoroVoice || "am_michael"),
+                                   seg.interp ? 1 : (KOKORO_SPEED[S.emotion] || 1), wait);
+      if (b) return b;
+    }
+  }
+  return null;
+}
+function playBuffer(buf, token, seg){
   return new Promise(res => {
     if (token !== speakToken) return res();
     const src = audioCtx.createBufferSource(); src.buffer = buf; src.connect(voiceAnalyser || audioCtx.destination);
     src.onended = () => { if (curSource === src) curSource = null; res(); };
-    curSource = src; src.start();
+    curSource = src;
+    const startAt = audioCtx.currentTime + 0.03;
+    src.start(startAt);
+    const face = window.RicardoFace;   // lip-sync from the exact words and the exact audio
+    if (face && face.ready && !seg.interp) face.speak({ buffer: buf, text: seg.text, lang: looksSpanish(seg.text) ? "es" : "en", startAt });
   });
 }
 function browserSay(text, interp, token){
@@ -1122,10 +1276,11 @@ function browserSay(text, interp, token){
     if (!("speechSynthesis" in window) || token !== speakToken) return res();
     const u = new SpeechSynthesisUtterance(text), sp = !interp && looksSpanish(text), v = pickVoice(sp, interp);
     if (v){ u.voice = v; u.lang = v.lang; } else u.lang = sp ? "es-US" : "en-US";
-    // the browser voice can't be analysed, so the face mimes talking while it plays
-    const face = window.RicardoFace, mime = !interp && face;
-    u.rate = 0.97; u.onend = u.onerror = () => { if (mime) face.setFakeTalk(false); res(); };
-    if (mime) face.setFakeTalk(true);
+    // this voice can't be analysed, so the face paces the words at a normal speaking rate
+    const face = window.RicardoFace, lipsync = !interp && face && face.ready;
+    u.rate = 0.97;
+    u.onstart = () => { if (lipsync) face.speakEstimated({ text, lang: sp ? "es" : "en", rate: u.rate }); };
+    u.onend = u.onerror = () => { if (lipsync) face.stopSpeech(); res(); };
     speechSynthesis.speak(u);
   });
 }
@@ -1134,43 +1289,38 @@ function splitSpoken(text){
   const [said, interp] = text.split(/\n\s*Interpreter:\s*/i);
   const moods = [], clean = s => (s || "").replace(/\*([^*]+)\*/g, (m, c) => { moods.push(c.trim()); return " "; }).replace(/\s+/g, " ").trim();
   const ricardo = clean(said), interpreter = clean(interp);
-  return { ricardo, interpreter, mood: moods[0] || "" };
-}
-// Voices the first sentence on its own so he starts talking sooner; the rest is generated meanwhile.
-function chunkSpeech(t){
-  if (t.split(/\s+/).length < 16) return [t];
-  const m = t.match(/^(.{12,}?[.!?…])\s+([\s\S]+)$/);
-  return m ? [m[1], m[2]] : [t];
+  return { ricardo, interpreter, mood: moods[0] || "", moods };
 }
 let isSpeaking = false;
 function setSpeaking(on){ isSpeaking = on; document.querySelector(".chat-head .avatar").classList.toggle("speaking", on); refreshPtt(); }
-// With voice off the face still mimes the words for about as long as they'd take to say.
-function mimeWords(text){
-  const face = window.RicardoFace; if (!face || !face.ready) return;
-  const words = text.split(/\s+/).filter(Boolean).length, token = speakToken;
-  face.setFakeTalk(true);
-  setTimeout(() => { if (token === speakToken) face.setFakeTalk(false); }, Math.min(12000, words * 300));
-}
 
 // Returns { ready, done }: ready resolves when he starts talking; done resolves true if he finished uninterrupted.
-function speak(text){
+// opts.waitFor: a promise to wait for before talking (e.g. he coughs first).
+function speak(text, opts = {}){
   stopSpeaking();
   const token = ++speakToken;
   const { ricardo, interpreter, mood } = splitSpoken(text);
-  if (window.RicardoFace) window.RicardoFace.setMood(mood);
-  if (settings.voice === "off" || !ricardo){ if (ricardo) mimeWords(ricardo); return { ready: Promise.resolve(), done: Promise.resolve(false) }; }
-  const segs = chunkSpeech(ricardo).map(t => ({ text: t, interp: false }));
+  const face = window.RicardoFace;
+  if (face && face.ready) face.setMood(mood);
+  const before = opts.waitFor || Promise.resolve();
+  if (settings.voice === "off" || !ricardo){
+    if (ricardo && face && face.ready) before.then(() => { if (token === speakToken) face.speakEstimated({ text: ricardo, lang: looksSpanish(ricardo) ? "es" : "en" }); });
+    return { ready: Promise.resolve(), done: Promise.resolve(false) };
+  }
+  // Kokoro runs on this computer about as fast as real time, so it speaks sentence by sentence (he starts sooner);
+  // Google gets the whole reply in one request, to stretch its free quota.
+  const parts = settings.voice === "kokoro" ? (ricardo.match(/[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g) || [ricardo]).map(s => s.trim()).filter(Boolean) : [ricardo];
+  const segs = parts.map(t => ({ text: t, interp: false }));
   if (interpreter && settings.interpVoice) segs.push({ text: interpreter, interp: true });
-  if (settings.voice === "natural" && voiceKey()) segs.forEach(s => s.audio = s.interp
-    ? geminiSpeech(s.text, "Kore", INTERP_DIRECTION, INTERP_TTS)
-    : geminiSpeech(s.text, settings.voiceName || "Algieba", ricardoDirection(mood), TTS_MODELS));
+  segs.forEach(s => s.audio = synth(s, mood));          // all requested at once, played in order
   let readyRes; const ready = new Promise(r => readyRes = r);
   const done = (async () => {
+    await before;
     for (const s of segs){
-      const buf = s.audio ? await s.audio : null;
+      const buf = await s.audio;
       if (token !== speakToken){ readyRes(); return false; }
       readyRes(); setSpeaking(true);
-      if (buf) await playBuffer(buf, token); else await browserSay(s.text, s.interp, token);
+      if (buf) await playBuffer(buf, token, s); else await browserSay(s.text, s.interp, token);
       if (token !== speakToken) return false;
     }
     setSpeaking(false);
@@ -1182,7 +1332,7 @@ function stopSpeaking(){
   speakToken++;
   if (curSource){ try { curSource.stop(); } catch(e){} curSource = null; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
-  if (window.RicardoFace) window.RicardoFace.setFakeTalk(false);
+  if (window.RicardoFace && window.RicardoFace.ready) window.RicardoFace.stopSpeech();
   if (document.querySelector(".chat-head .avatar")) setSpeaking(false);
 }
 
@@ -1273,8 +1423,9 @@ function fillSettingsForm(){
   sel.innerHTML = Object.entries(PRESETS).map(([k, p]) => '<option value="' + k + '">' + esc(p.label) + '</option>').join("");
   sel.value = settings.provider;
   $("sBase").value = settings.base; $("sModel").value = settings.model; $("sEffort").value = settings.effort; $("sKey").value = settings.key;
-  $("sVoiceName").innerHTML = VOICES.map(([n, d]) => '<option value="' + n + '">' + n + ' (' + d + ')</option>').join("");
-  $("sVoice").value = settings.voice; $("sVoiceName").value = settings.voiceName; $("sVoiceKey").value = settings.voiceKey;
+  formVoices = { gemini: [settings.voiceName, settings.interpVoiceName], kokoro: [settings.kokoroVoice, settings.kokoroInterp] }; formEngine = "";
+  $("sVoice").value = settings.voice; $("sVoiceKey").value = settings.voiceKey; $("sKokoroBackup").checked = settings.kokoroBackup;
+  $("sGfx").value = settings.gfx; updateKokoroStatus();
   $("sInterpVoice").checked = settings.interpVoice; $("sHandsFree").checked = settings.handsFree; $("sFace").checked = settings.face;
   $("sAutoSend").checked = settings.autoSend; $("sSttLang").value = settings.sttLang;
   $("sFac").checked = settings.fac; $("sNotes").value = settings.notes; $("sMinutes").value = settings.minutes;
@@ -1286,15 +1437,33 @@ function providerUI(){
   $("keyField").style.display = p.needsKey ? "" : "none";
   voiceUI();
 }
+// The voice lists follow the engine; each engine remembers its own picks for the patient and the interpreter.
+let formVoices = { gemini: [], kokoro: [] }, formEngine = "";
 function voiceUI(){
-  const natural = $("sVoice").value === "natural";
-  $("voiceKeyField").style.display = natural && $("sProvider").value !== "gemini" ? "" : "none";
-  $("sVoiceName").disabled = $("btnHear").disabled = !natural;
+  const eng = $("sVoice").value, list = eng === "kokoro" ? "kokoro" : "gemini";
+  if (formEngine && formVoices[formEngine === "kokoro" ? "kokoro" : "gemini"]) {
+    formVoices[formEngine === "kokoro" ? "kokoro" : "gemini"] = [$("sVoiceName").value || formVoices.gemini[0], $("sInterpVoiceName").value || formVoices.gemini[1]];
+  }
+  formEngine = eng;
+  const opts = (arr) => arr.map(([n, d]) => '<option value="' + n + '">' + (list === "kokoro" ? d : n + " (" + d + ")") + '</option>').join("");
+  $("sVoiceName").innerHTML = opts(list === "kokoro" ? KOKORO_VOICES : VOICES);
+  $("sInterpVoiceName").innerHTML = opts(list === "kokoro" ? KOKORO_INTERP_VOICES : INTERP_VOICES);
+  $("sVoiceName").value = formVoices[list][0] || $("sVoiceName").options[0].value;
+  $("sInterpVoiceName").value = formVoices[list][1] || $("sInterpVoiceName").options[0].value;
+  const voiced = eng === "gemini" || eng === "kokoro";
+  $("voiceKeyField").style.display = eng === "gemini" && $("sProvider").value !== "gemini" ? "" : "none";
+  $("kokoroBackupRow").style.display = eng === "gemini" ? "" : "none";
+  $("sVoiceName").disabled = $("sInterpVoiceName").disabled = $("btnHear").disabled = $("btnHearInterp").disabled = !voiced;
 }
 function readForm(){
+  const eng = $("sVoice").value, list = eng === "kokoro" ? "kokoro" : "gemini";
+  if (eng === "gemini" || eng === "kokoro") formVoices[list] = [$("sVoiceName").value, $("sInterpVoiceName").value];
   return Object.assign({}, settings, {
     provider: $("sProvider").value, base: $("sBase").value.trim(), model: $("sModel").value.trim(), effort: $("sEffort").value,
-    key: $("sKey").value.trim(), voice: $("sVoice").value, voiceName: $("sVoiceName").value, voiceKey: $("sVoiceKey").value.trim(),
+    key: $("sKey").value.trim(), voice: eng, voiceKey: $("sVoiceKey").value.trim(),
+    voiceName: formVoices.gemini[0] || "Algieba", interpVoiceName: formVoices.gemini[1] || "Kore",
+    kokoroVoice: formVoices.kokoro[0] || "am_michael", kokoroInterp: formVoices.kokoro[1] || "af_heart",
+    kokoroBackup: $("sKokoroBackup").checked, gfx: $("sGfx").value,
     interpVoice: $("sInterpVoice").checked, handsFree: $("sHandsFree").checked, face: $("sFace").checked, autoSend: $("sAutoSend").checked, sttLang: $("sSttLang").value,
     fac: $("sFac").checked, notes: $("sNotes").value, minutes: Math.max(5, Math.min(60, parseInt($("sMinutes").value, 10) || 15))
   });
@@ -1310,18 +1479,29 @@ $("sProvider").onchange = () => {
 };
 $("sVoice").onchange = voiceUI;
 // Plays a sample line with the voice chosen in the form (before it is saved). Click again to stop.
-async function hearSample(){
-  const b = $("btnHear");
+async function hearSample(role){
+  const interp = role === "interp", b = interp ? $("btnHearInterp") : $("btnHear");
   if (b.textContent === "Stop"){ stopSpeaking(); return; }
-  const saved = settings; settings = readForm(); ensureAudio();
+  const form = readForm();
+  if (form.voice === "kokoro") { kokoroStart(); updateKokoroStatus(); }
+  ensureAudio(); stopSpeaking();
+  const token = ++speakToken;
+  const seg = interp ? { text: "He says he only slept about four hours, with his head spinning. But he says that's to be expected.", interp: true }
+                     : { text: "Ah, bueno... you caught me. It's not terrible. Maybe a three when I'm lying still, but if I cough, ay, it jumps to a five.", interp: false };
   b.textContent = "…"; b.disabled = true;
-  const sp = speak("*chuckles* Ah, bueno... you caught me. It's not terrible. Maybe a three when I'm lying still, but if I cough, ay, it jumps to a five.");
-  settings = saved;
-  await sp.ready; b.textContent = "Stop"; b.disabled = false;
-  await sp.done; b.textContent = "Hear";
-  voiceUI();
+  const saved = settings, savedEmo = S.emotion;
+  settings = form; S.emotion = "amused";
+  const bufP = synth(seg, interp ? "" : "chuckles");   // reads the form's settings before its first wait
+  settings = saved; S.emotion = savedEmo;
+  const buf = await bufP;
+  if (token === speakToken){
+    b.textContent = "Stop"; b.disabled = false;
+    if (buf) await playBuffer(buf, token, seg); else await browserSay(seg.text, interp, token);
+  }
+  b.textContent = "Hear"; b.disabled = false;
 }
-$("btnHear").onclick = hearSample;
+$("btnHear").onclick = () => hearSample("patient");
+$("btnHearInterp").onclick = () => hearSample("interp");
 $("btnTest").onclick = async () => {
   const saved = settings; settings = readForm(); geminiModels = null;
   const out = $("testOut"), t0 = Date.now(); let step = "Testing…";
@@ -1340,6 +1520,7 @@ $("btnTest").onclick = async () => {
 $("btnSaveSet").onclick = () => {
   settings = readForm(); settings.keys = Object.assign({}, settings.keys, { [settings.provider]: settings.key });
   geminiModels = null; saveSettings(); closeSettings(); refreshStatus(); renderFac(); initFace();
+  if (settings.voice === "kokoro" || settings.kokoroBackup) kokoroStart();
 };
 $("btnCancelSet").onclick = closeSettings;
 $("settings").addEventListener("click", e => { if (e.target.id === "settings") closeSettings(); });
@@ -1376,6 +1557,7 @@ $("tReport").innerHTML = '<h3>Nursing report</h3>' + [...document.querySelectorA
 window.addEventListener("beforeunload", e => { if (S.startedAt && !S.ended && S.msgs.length > 2){ e.preventDefault(); e.returnValue = ""; } });
 
 refreshStatus(); renderFac(); initFace();
+if (settings.voice === "kokoro") kokoroStart();   // main voice: start the one-time download right away
 </script>
 </body>
 </html>

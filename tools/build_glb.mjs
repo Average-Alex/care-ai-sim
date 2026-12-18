@@ -40,15 +40,16 @@ mesh.setName('Ricardo');
 // Textures and materials
 const tex = (file, mime) => doc.createTexture(file).setImage(fs.readFileSync(path.join(texDir, file))).setMimeType(mime);
 const headColor = tex('head_color.jpg', 'image/jpeg'), headNormal = tex('head_normal.jpg', 'image/jpeg');
+const headRough = fs.existsSync(path.join(texDir, 'head_rough.jpg')) ? tex('head_rough.jpg', 'image/jpeg') : null;
 const gown = tex('body_gown.jpg', 'image/jpeg'), hair = tex('hair.png', 'image/png');
 for (const prim of prims) {
   const mat = prim.getMaterial(); const name = mat.getName();
   mat.setMetallicFactor(0).setEmissiveFactor([0, 0, 0]).setBaseColorFactor([1, 1, 1, 1]);
-  if (name === 'm009_head') mat.setBaseColorTexture(headColor).setNormalTexture(headNormal).setRoughnessFactor(0.62);
+  if (name === 'm009_head') mat.setBaseColorTexture(headColor).setNormalTexture(headNormal).setRoughnessFactor(1);
   else if (name === 'm009_body') mat.setBaseColorTexture(gown).setNormalTexture(null).setRoughnessFactor(0.9);
   else if (name === 'm009_opacity') mat.setBaseColorTexture(hair).setAlphaMode('MASK').setAlphaCutoff(0.35).setDoubleSided(true).setRoughnessFactor(0.8);
   // drop leftover texture slots from the FBX conversion
-  mat.setMetallicRoughnessTexture(null).setOcclusionTexture(null).setEmissiveTexture(null);
+  mat.setMetallicRoughnessTexture(name === 'm009_head' ? headRough : null).setOcclusionTexture(null).setEmissiveTexture(null);
 }
 root.listAnimations().forEach(a => a.dispose());
 

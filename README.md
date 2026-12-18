@@ -18,7 +18,7 @@ Then open http://localhost:8000 in Chrome or Edge. Opening `index.html` by doubl
 
 Open **Settings** in the app and choose a provider:
 
-- **Google Gemini** (free, default): get a key at https://aistudio.google.com/apikey. Leave Model as `auto` and the app picks the newest Gemini Flash model.
+- **Google Gemini** (free, default): get a key at https://aistudio.google.com/apikey. Leave Model as `auto` and the app picks the newest Gemini Flash model. The same key gives Ricardo his natural voice.
 - **Groq** (free): OpenAI's open model `openai/gpt-oss-120b`. Get a key at https://console.groq.com/keys
 - **OpenAI**: GPT-6 (`gpt-6-astra`). Needs a paid API key.
 - **OpenRouter** (free models such as `z-ai/glm-5.3:free`). Get a key at https://openrouter.ai/keys
@@ -28,6 +28,7 @@ Keys are saved only in your own browser's local storage. They are never stored i
 
 ## Credits
 
-- 3D patient: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar Male_Adult_05 (MIT licence; see [assets/LICENSE-rocketbox.txt](assets/LICENSE-rocketbox.txt)), retextured with a hospital gown and brown eyes.
+- 3D patient: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar Male_Adult_05 and seated motion-capture animations (MIT licence; see [assets/LICENSE-rocketbox.txt](assets/LICENSE-rocketbox.txt)), retextured with a hospital gown, brown eyes and salt-and-pepper hair.
+- Lip-sync: English word-to-viseme rules from [TalkingHead](https://github.com/met4citizen/TalkingHead) by Mika Suominen (MIT, [assets/lipsync-en.mjs](assets/lipsync-en.mjs)); Spanish rules and audio alignment are our own.
 - 3D rendering: [three.js](https://threejs.org) (MIT), loaded from jsDelivr.
-- Voice: Google Gemini speech models; speech input: the browser's Web Speech API.
+- Voices: Google Gemini speech models; [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) through [kokoro-js](https://www.npmjs.com/package/kokoro-js), running in the browser. Speech input: the browser's Web Speech API.

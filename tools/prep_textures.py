@@ -32,8 +32,17 @@ sat = patch.max(axis=2) - patch.min(axis=2)
 iris = inside & (lum > 35) & (lum < 190) & (sat < 60)   # not the pupil, highlight or sclera
 brown = np.array([0.62, 0.40, 0.24], dtype=np.float32)
 patch[iris] = np.clip(lum[iris, None] * brown * 1.25, 0, 255)
-Image.fromarray(head.astype(np.uint8)).resize((SIZE, SIZE), Image.LANCZOS).save(os.path.join(out, "head_color.jpg"), quality=90)
-load("head_normal").resize((SIZE, SIZE), Image.LANCZOS).save(os.path.join(out, "head_normal.jpg"), quality=92)
+HEAD = 2048   # full resolution for the face: pores, stubble and wrinkles
+Image.fromarray(head.astype(np.uint8)).save(os.path.join(out, "head_color.jpg"), quality=90)
+load("head_normal").save(os.path.join(out, "head_normal.jpg"), quality=93)
+
+# glTF metal/rough texture: G = roughness, B = metalness (0). Shinier where the specular map is bright
+# (forehead, nose, lips), matte elsewhere.
+spec = np.asarray(load("head_specular").convert("L"), dtype=np.float32) / 255.0
+rough = np.clip(0.82 - spec * 0.55, 0.34, 0.86)
+mr = np.zeros((spec.shape[0], spec.shape[1], 3), dtype=np.uint8)
+mr[..., 1] = (rough * 255).astype(np.uint8)
+Image.fromarray(mr).resize((1024, 1024), Image.LANCZOS).save(os.path.join(out, "head_rough.jpg"), quality=92)
 
 # ---- body: hospital gown -----------------------------------------------------
 body_img = load("body_color")
@@ -64,7 +73,11 @@ body[cloth] = gown[cloth]
 Image.fromarray(body.astype(np.uint8)).resize((SIZE, SIZE), Image.LANCZOS).save(os.path.join(out, "body_gown.jpg"), quality=88)
 
 # ---- hair / brows / beard cards -----------------------------------------------
-load("opacity_color", "RGBA").resize((SIZE, SIZE), Image.LANCZOS).save(os.path.join(out, "hair.png"), optimize=True)
+# Salt-and-pepper, to match the grey in his beard and temples: half desaturated, a little lighter.
+hair = np.asarray(load("opacity_color", "RGBA"), dtype=np.float32)
+grey = hair[..., :3] @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+hair[..., :3] = np.clip((hair[..., :3] * 0.45 + grey[..., None] * 0.55) * 1.22 + 8, 0, 255)
+Image.fromarray(hair.astype(np.uint8), "RGBA").resize((SIZE, SIZE), Image.LANCZOS).save(os.path.join(out, "hair.png"), optimize=True)
 
 for f in sorted(os.listdir(out)):
     print(f, os.path.getsize(os.path.join(out, f)))
