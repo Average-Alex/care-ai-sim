@@ -380,6 +380,13 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
    Provider presets: every provider here speaks the OpenAI chat-completions API.
    ========================================================================= */
 const PRESETS = {
+  gemini: {
+    label: "Google Gemini: free (most generous free tier)",
+    base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "auto", effort: "low", needsKey: true,
+    steps: ['Go to <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with any Google account.',
+            'Click <b>Create API key</b> and copy it (it starts with <b>AIza</b>). No card needed.',
+            'Paste it below. Leave Model as <b>auto</b>: the app picks the newest free Gemini Flash model by itself.']
+  },
   groq: {
     label: "Groq: free open model (OpenAI gpt-oss-120b)",
     base: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", effort: "low", needsKey: true,
@@ -414,7 +421,7 @@ const PRESETS = {
   }
 };
 
-const DEFAULTS = { provider: "groq", base: PRESETS.groq.base, model: PRESETS.groq.model, effort: "low", key: "",
+const DEFAULTS = { provider: "gemini", base: PRESETS.gemini.base, model: PRESETS.gemini.model, effort: "low", key: "",
   tts: false, autoSend: true, sttLang: "en-US", fac: false, notes: "", minutes: 15, keys: {} };
 
 function loadSettings(){
@@ -603,10 +610,39 @@ function clock(ms){ const t = Math.max(0, Math.round(ms/1000)); return String(Ma
 function elapsed(){ return S.startedAt ? Date.now() - S.startedAt : 0; }
 function isConfigured(){ return !!(settings.base && settings.model && (!PRESETS[settings.provider]?.needsKey || settings.key)); }
 
+/* ---------- Gemini "auto": pick the newest stable Flash model this key can use ---------- */
+let geminiModels = null; // ranked list, cached per page load
+async function geminiAuto(){
+  if (geminiModels) return geminiModels;
+  const fallback = ["gemini-flash-latest", "gemini-flash-lite-latest"];
+  try {
+    const listUrl = settings.base.replace(/\/+$/,"").replace(/\/openai$/,"") + "/models?pageSize=1000";
+    const r = await fetch(listUrl, { headers: { "x-goog-api-key": settings.key } });
+    if (!r.ok) return fallback;
+    const names = ((await r.json()).models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, ""))
+      .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !/(image|tts|live|audio|embed|thinking|exp|robotics|computer|native|learnlm)/.test(n));
+    const ver = n => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+    const score = n => ver(n) * 100 - (/preview/.test(n) ? 60 : 0) - (/lite/.test(n) ? 30 : 0) - (/-\d{3}$/.test(n) ? 1 : 0);
+    names.sort((a, b) => score(b) - score(a));
+    geminiModels = names.length ? names.slice(0, 3) : fallback;
+  } catch(e){ return fallback; }
+  return geminiModels;
+}
+
+// Free OpenRouter models are often crowded; OpenRouter tries these in order when one is rate-limited.
+const OPENROUTER_FREE = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "nvidia/nemotron-3-ultra-550b-a55b:free"];
+
 /* ---------- LLM call (OpenAI-compatible) ---------- */
+let lastModel = "";
 async function callLLM(messages){
   const url = settings.base.replace(/\/+$/,"") + "/chat/completions";
-  const body = { model: settings.model, messages };
+  let candidates = [settings.model];
+  if (settings.provider === "gemini" && (!settings.model || settings.model === "auto")) candidates = await geminiAuto();
+  const body = { model: candidates[0], messages };
+  if (settings.provider === "openrouter" && /:free$/.test(settings.model))
+    body.models = [settings.model, ...OPENROUTER_FREE.filter(m => m !== settings.model)].slice(0, 3);
   if (settings.effort) body.reasoning_effort = settings.effort;
   const headers = { "Content-Type": "application/json" };
   if (settings.key) headers.Authorization = "Bearer " + settings.key;
@@ -621,6 +657,10 @@ async function callLLM(messages){
   try {
     res = await post(body);
     if (!res.ok && res.status === 400 && body.reasoning_effort){ delete body.reasoning_effort; res = await post(body); }
+    for (let i = 1; !res.ok && (res.status === 429 || res.status === 404 || res.status === 503) && i < candidates.length; i++){
+      body.model = candidates[i]; res = await post(body);
+      if (!res.ok && res.status === 400 && body.reasoning_effort){ delete body.reasoning_effort; res = await post(body); }
+    }
   } catch(e){
     if (e.name === "AbortError") throw new Error("The AI took too long to answer. Try again.");
     throw new Error(settings.provider === "ollama"
@@ -631,21 +671,24 @@ async function callLLM(messages){
     let detail = ""; try { const j = await res.json(); detail = j.error?.message || JSON.stringify(j).slice(0,200); } catch(e){}
     const msg = { 401: "The API key was rejected. Check it in Settings.",
                   402: "This model needs credit on your account. Pick a free model (its name ends in :free) in Settings.", 403: "This key isn't allowed to use that model.",
-                  404: "Model not found. Check the model name in Settings.", 429: "Rate limit reached (common on free tiers). Wait a minute, then retry." }[res.status];
+                  404: "Model not found. Check the model name in Settings.", 429: settings.provider === "gemini"
+                    ? "Rate limit reached on the free tier. Wait a minute, then retry."
+                    : "Rate limit reached (free models are often busy). Wait a minute and retry, or switch to Google Gemini in Settings, which has a much bigger free allowance." }[res.status];
     throw new Error((msg || ("The AI service returned an error (" + res.status + ").")) + (res.status === 401 ? keyHint() : "") + (detail ? " Details: " + detail : ""));
   }
   const data = await res.json();
+  lastModel = data.model || body.model;
   let c = data.choices?.[0]?.message?.content ?? "";
   if (Array.isArray(c)) c = c.map(p => p.text || "").join("");
   return String(c).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 
 // Explains a rejected key: the most common causes are a key from another provider or a partial copy.
-const KEY_PREFIX = { groq: ["gsk_", "Groq"], openrouter: ["sk-or-", "OpenRouter"], openai: ["sk-", "OpenAI"] };
+const KEY_PREFIX = { gemini: ["AIza", "Google Gemini"], groq: ["gsk_", "Groq"], openrouter: ["sk-or-", "OpenRouter"], openai: ["sk-", "OpenAI"] };
 function keyHint(){
   const k = settings.key || "", p = KEY_PREFIX[settings.provider];
   if (/\s/.test(k)) return " The key contains a space or line break. Copy it again.";
-  const kind = k.startsWith("gsk_") ? "groq" : k.startsWith("sk-or-") ? "openrouter" : k.startsWith("sk-") ? "openai" : "";
+  const kind = k.startsWith("AIza") ? "gemini" : k.startsWith("gsk_") ? "groq" : k.startsWith("sk-or-") ? "openrouter" : k.startsWith("sk-") ? "openai" : "";
   if (kind && kind !== settings.provider && settings.provider !== "custom")
     return " This looks like a " + KEY_PREFIX[kind][1] + " key, but the provider is set to " + (p ? p[1] : settings.provider) + ". Change the provider in Settings.";
   if (p && !k.startsWith(p[0])) return " " + p[1] + " keys start with " + p[0] + ". This one doesn't, so it may be from another site or only partly copied.";
@@ -742,7 +785,8 @@ function buildMessages(){
     "; interpreter offered=" + (S.interpreter ? "yes" : "no") +
     "; minutes into encounter=" + Math.floor(elapsed()/60000) + " of " + settings.minutes +
     ". Reply as Ricardo, then the <<STATE>> line.";
-  out.splice(out.length - 1, 0, { role: "system", content: stateNote });
+  // Kept in the single system message: some providers (e.g. Gemini) reject system messages mid-conversation.
+  out[0].content += "\n\n=== CURRENT TURN ===\n" + stateNote;
   return out;
 }
 
@@ -846,7 +890,7 @@ function renderDebrief(d, rawOnly){
   const out = $("debOut");
   const dur = S.msgs.length ? clock(S.msgs[S.msgs.length-1].at) : "00:00";
   let h = '<div class="card"><div class="kicker">Debrief · Dr. Ricardo Costa</div><h1>How the encounter went</h1>' +
-    '<p class="muted">' + new Date().toLocaleString() + ' · Length ' + dur + ' · ' + S.msgs.filter(m=>m.role==="nurse").length + ' nurse turns · AI: ' + esc(settings.model) + '</p>' +
+    '<p class="muted">' + new Date().toLocaleString() + ' · Length ' + dur + ' · ' + S.msgs.filter(m=>m.role==="nurse").length + ' nurse turns · AI: ' + esc(lastModel || settings.model) + '</p>' +
     '<p>' + esc(d.overall || "") + '</p>';
   if (!rawOnly && d.scores){
     const los = [["LO1","Therapeutic communication and assessment"],["LO2","Trust, feelings and autonomy"],["LO3","Culturally safe teaching, teach-back and follow-up"]];
@@ -889,7 +933,7 @@ function renderDebrief(d, rawOnly){
 }
 
 function downloadTranscript(){
-  let t = "CARE-AI simulation · Dr. Ricardo Costa\n" + new Date().toLocaleString() + "\nModel: " + settings.model + "\n\n" + transcriptText();
+  let t = "CARE-AI simulation · Dr. Ricardo Costa\n" + new Date().toLocaleString() + "\nModel: " + (lastModel || settings.model) + "\n\n" + transcriptText();
   if (S.debrief){
     const d = S.debrief; t += "\n\n===== DEBRIEF =====\n" + (d.overall || "");
     if (d.scores) Object.entries(d.scores).forEach(([k, v]) => t += "\n" + k + ": " + (v.score ?? "-") + "/4 - " + (v.comment || ""));
@@ -984,17 +1028,17 @@ $("sProvider").onchange = () => {
   $("sKey").value = prev[k] || ""; providerUI();
 };
 $("btnTest").onclick = async () => {
-  const saved = settings; settings = readForm();
+  const saved = settings; settings = readForm(); geminiModels = null;
   $("testOut").textContent = "Testing…"; $("testOut").style.color = "";
   try {
     const r = await callLLM([{ role: "user", content: "Reply with the single word: ready" }]);
     $("testOut").textContent = "Connected. The model replied: " + r.slice(0, 40); $("testOut").style.color = "var(--good)";
   } catch(e){ $("testOut").textContent = e.message; $("testOut").style.color = "var(--bad)"; }
-  finally { settings = saved; }
+  finally { settings = saved; geminiModels = null; }
 };
 $("btnSaveSet").onclick = () => {
   settings = readForm(); settings.keys = Object.assign({}, settings.keys, { [settings.provider]: settings.key });
-  saveSettings(); closeSettings(); refreshStatus(); renderFac();
+  geminiModels = null; saveSettings(); closeSettings(); refreshStatus(); renderFac();
 };
 $("btnCancelSet").onclick = closeSettings;
 $("settings").addEventListener("click", e => { if (e.target.id === "settings") closeSettings(); });
@@ -1005,7 +1049,7 @@ function refreshStatus(){
   st.className = "status " + (ok ? "ok" : "no");
   st.lastElementChild.innerHTML = ok
     ? "<b>AI connected.</b> " + esc(PRESETS[settings.provider]?.label.split(":")[0] || "Custom") + " · <code>" + esc(settings.model) + "</code>"
-    : "<b>One-time setup needed.</b> Open Settings and paste a free Groq key (about two minutes), or pick another provider.";
+    : "<b>One-time setup needed.</b> Open Settings and paste a free Google Gemini key (about two minutes), or pick another provider.";
   $("btnEnter").disabled = !ok;
   $("enterHint").textContent = ok ? "The timer starts when you enter." : "Set up the AI first.";
 }

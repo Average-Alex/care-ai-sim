@@ -18,6 +18,7 @@ Then open http://localhost:8000 in Chrome or Edge. You can also double-click `in
 
 Open **Settings** in the app and choose a provider:
 
+- **Google Gemini** (free, default): get a key at https://aistudio.google.com/apikey. Leave Model as `auto` and the app picks the newest Gemini Flash model.
 - **Groq** (free): OpenAI's open model `openai/gpt-oss-120b`. Get a key at https://console.groq.com/keys
 - **OpenAI**: GPT-6 (`gpt-6-astra`). Needs a paid API key.
 - **OpenRouter** (free models such as `z-ai/glm-5.3:free`). Get a key at https://openrouter.ai/keys
