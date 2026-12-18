@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CARE-AI Simulation · Dr. Ricardo Costa</title>
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="assets/face.js"></script>
 <style>
 :root{
   --navy:#1d3a52; --ink:#1f2933; --muted:#5f6b76; --line:#d9e1e8; --bg:#f2f5f8; --card:#fff;
@@ -62,6 +70,17 @@ kbd{background:#eef1f4;border:1px solid var(--line);border-radius:4px;padding:0 
 .chat-head .who span{font-size:13px;color:var(--muted)}
 .timer{font-variant-numeric:tabular-nums;font-weight:600;padding:5px 10px;border-radius:8px;background:var(--accent-soft);color:var(--accent-dark)}
 .timer.low{background:var(--warn-soft);color:var(--warn)} .timer.over{background:var(--bad-soft);color:var(--bad)}
+.stage{position:relative;flex:0 0 48%;min-height:230px;overflow:hidden;border-bottom:1px solid var(--line);
+  background:radial-gradient(ellipse 60% 70% at 12% 18%,rgba(255,248,228,.85),rgba(255,248,228,0) 70%),
+             linear-gradient(180deg,#e4e9ea 0%,#d3dcdf 55%,#b8c5ca 100%)}
+.stage.hidden{display:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.stage-load{position:absolute;inset:0;display:grid;place-items:center;color:#5b6b75;font-size:14px;text-align:center;padding:20px;z-index:1}
+.ptt{position:absolute;z-index:2;left:50%;bottom:12px;transform:translateX(-50%);background:rgba(20,35,50,.72);color:#fff;border-radius:999px;
+  padding:6px 14px;font-size:13px;white-space:nowrap;backdrop-filter:blur(4px);transition:background .2s}
+.ptt kbd{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35);color:#fff}
+.ptt.rec{background:rgba(173,52,52,.92)} .ptt.busy{background:rgba(42,116,132,.85)} .ptt.speaking{background:rgba(31,92,105,.85)}
+.ptt.rec::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;margin-right:8px;animation:pulse 1s infinite}
 .msgs{flex:1;overflow-y:auto;padding:20px 22px 10px}
 .msg{max-width:78%;margin-bottom:14px;display:flex;flex-direction:column}
 .msg .bubble{padding:10px 14px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word}
@@ -198,7 +217,7 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
       <div class="card">
         <h2>How it works</h2>
         <ul class="tips">
-          <li>Talk to Ricardo the way you would at the bedside: type, or press the microphone and speak.</li>
+          <li>Talk to Ricardo the way you would at the bedside: <b>hold the Space bar</b> while you speak and let go when you're done. He answers out loud. You can also type.</li>
           <li>Describe what you do in asterisks, for example <i>*sits down at eye level*</i> or <i>*checks ID band*</i>.</li>
           <li>His chart (vitals, assessment, labs, medications and orders) is in the panel beside the chat.</li>
           <li>He opens up only when you earn it. Closed questions get you the cheerful surface. Open questions, empathy and plain language get you further.</li>
@@ -218,16 +237,20 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
       <div class="timer" id="timer">15:00</div>
       <button class="btn danger small" id="btnEnd">End scenario</button>
     </div>
+    <div class="stage" id="stage">
+      <div class="stage-load" id="stageLoad">Loading Ricardo…</div>
+      <div class="ptt" id="ptt"><kbd>Space</kbd> Hold to talk</div>
+    </div>
     <div class="msgs" id="msgs" aria-live="polite"></div>
     <div class="chips" id="chips"></div>
     <div class="composer">
       <button class="iconbtn" id="btnMic" title="Speak (Chrome or Edge)" aria-label="Speak">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
       </button>
-      <textarea id="input" rows="1" placeholder="Say something to Ricardo…"></textarea>
+      <textarea id="input" rows="1" placeholder="Hold Space to talk, or click here to type…"></textarea>
       <button class="btn" id="btnSend">Send</button>
     </div>
-    <div class="hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line · put actions in *asterisks*</div>
+    <div class="hint">Hold <kbd>Space</kbd> to talk · when typing: <kbd>Enter</kbd> sends, <kbd>Esc</kbd> goes back to talking · put actions in *asterisks*</div>
   </div>
   <aside class="side">
     <div class="tabs" id="tabs">
@@ -367,6 +390,7 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
       <input id="sVoiceKey" type="password" autocomplete="off" placeholder="Paste a free key from aistudio.google.com/apikey">
       <div class="help">Needed only because the AI provider above isn't Google Gemini. Free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Without it, the basic browser voice is used.</div>
     </div>
+    <label class="check"><input type="checkbox" id="sFace"> Show Ricardo's 3D face (turn off on slow computers)</label>
     <label class="check"><input type="checkbox" id="sInterpVoice"> The interpreter reads the English translation aloud</label>
     <label class="check"><input type="checkbox" id="sHandsFree"> Hands-free: the microphone turns on again after Ricardo finishes speaking</label>
     <label class="check"><input type="checkbox" id="sAutoSend"> Send automatically when I stop speaking</label>
@@ -439,7 +463,7 @@ const PRESETS = {
 };
 
 const DEFAULTS = { provider: "gemini", base: PRESETS.gemini.base, model: PRESETS.gemini.model, effort: "low", key: "",
-  voice: "natural", voiceName: "Algieba", voiceKey: "", interpVoice: true, handsFree: false, autoSend: true, sttLang: "en-US", fac: false, notes: "", minutes: 15, keys: {} };
+  face: true, voice: "natural", voiceName: "Algieba", voiceKey: "", interpVoice: true, handsFree: false, autoSend: true, sttLang: "en-US", fac: false, notes: "", minutes: 15, keys: {} };
 
 function loadSettings(){
   try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem("careai.settings") || "{}")); }
@@ -872,7 +896,7 @@ function send(){
   addMsg("nurse", text);
   patientTurn();
 }
-function setBusy(b){ $("btnSend").disabled = b; }
+function setBusy(b){ $("btnSend").disabled = b; refreshPtt(); }
 
 /* ---------- timer ---------- */
 function tick(){
@@ -899,8 +923,30 @@ function startScenario(){
   const hello = "*looks up from a stack of field notes and smiles* Hello, good morning.";
   addMsg("patient", hello);
   speak(hello).done.then(finished => { if (finished && settings.handsFree && !S.ended && !S.busy) startMic(); });
-  $("input").focus();
+  if (document.activeElement) document.activeElement.blur();   // so Space talks instead of typing
+  refreshPtt();
 }
+
+/* ---------- 3D face ---------- */
+function initFace(){
+  const F = window.RicardoFace, stage = $("stage");
+  stage.classList.toggle("hidden", !settings.face);
+  if (!settings.face || !F || F._started) return;
+  F._started = true;
+  if (voiceAnalyser) F.setAnalyser(voiceAnalyser);
+  F.init(stage);
+}
+window.addEventListener("ricardo-face-module", initFace);
+window.addEventListener("ricardo-face-ready", () => { const l = $("stageLoad"); if (l) l.remove(); });
+window.addEventListener("ricardo-face-failed", () => {
+  const l = $("stageLoad"); if (l) l.textContent = "The 3D face can't be shown on this computer. Voice and chat still work.";
+});
+// The face module comes from the web; when it's blocked (offline, or index.html opened as a file) say so.
+setTimeout(() => {
+  if (!window.RicardoFace && $("stageLoad")) $("stageLoad").textContent = location.protocol === "file:"
+    ? "The 3D face needs the website link or a local server (see README). Voice and chat still work."
+    : "The 3D face couldn't load (check the internet connection). Voice and chat still work.";
+}, 15000);
 
 async function endScenario(){
   if (S.ended) return;
@@ -1020,8 +1066,18 @@ function ricardoDirection(mood){
     "Soft Argentine accent in English; native rioplatense Spanish for Spanish words. " + (mood ? "In this moment: " + mood + ". " : "") + "Say only this: ";
 }
 function voiceKey(){ return settings.provider === "gemini" ? settings.key : (settings.voiceKey || (settings.keys || {}).gemini || ""); }
+// His voice goes through an analyser so the 3D face can move its mouth with the sound.
+let voiceAnalyser = null;
 function ensureAudio(){
-  if (!audioCtx){ const AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+  if (!audioCtx){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC){
+      audioCtx = new AC();
+      voiceAnalyser = audioCtx.createAnalyser(); voiceAnalyser.fftSize = 1024; voiceAnalyser.smoothingTimeConstant = 0.35;
+      voiceAnalyser.connect(audioCtx.destination);
+      if (window.RicardoFace) window.RicardoFace.setAnalyser(voiceAnalyser);
+    }
+  }
   if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
   return audioCtx;
 }
@@ -1056,7 +1112,7 @@ async function geminiSpeech(text, voice, direction, models){
 function playBuffer(buf, token){
   return new Promise(res => {
     if (token !== speakToken) return res();
-    const src = audioCtx.createBufferSource(); src.buffer = buf; src.connect(audioCtx.destination);
+    const src = audioCtx.createBufferSource(); src.buffer = buf; src.connect(voiceAnalyser || audioCtx.destination);
     src.onended = () => { if (curSource === src) curSource = null; res(); };
     curSource = src; src.start();
   });
@@ -1066,7 +1122,10 @@ function browserSay(text, interp, token){
     if (!("speechSynthesis" in window) || token !== speakToken) return res();
     const u = new SpeechSynthesisUtterance(text), sp = !interp && looksSpanish(text), v = pickVoice(sp, interp);
     if (v){ u.voice = v; u.lang = v.lang; } else u.lang = sp ? "es-US" : "en-US";
-    u.rate = 0.97; u.onend = u.onerror = () => res();
+    // the browser voice can't be analysed, so the face mimes talking while it plays
+    const face = window.RicardoFace, mime = !interp && face;
+    u.rate = 0.97; u.onend = u.onerror = () => { if (mime) face.setFakeTalk(false); res(); };
+    if (mime) face.setFakeTalk(true);
     speechSynthesis.speak(u);
   });
 }
@@ -1083,14 +1142,23 @@ function chunkSpeech(t){
   const m = t.match(/^(.{12,}?[.!?…])\s+([\s\S]+)$/);
   return m ? [m[1], m[2]] : [t];
 }
-function setSpeaking(on){ document.querySelector(".chat-head .avatar").classList.toggle("speaking", on); }
+let isSpeaking = false;
+function setSpeaking(on){ isSpeaking = on; document.querySelector(".chat-head .avatar").classList.toggle("speaking", on); refreshPtt(); }
+// With voice off the face still mimes the words for about as long as they'd take to say.
+function mimeWords(text){
+  const face = window.RicardoFace; if (!face || !face.ready) return;
+  const words = text.split(/\s+/).filter(Boolean).length, token = speakToken;
+  face.setFakeTalk(true);
+  setTimeout(() => { if (token === speakToken) face.setFakeTalk(false); }, Math.min(12000, words * 300));
+}
 
 // Returns { ready, done }: ready resolves when he starts talking; done resolves true if he finished uninterrupted.
 function speak(text){
   stopSpeaking();
   const token = ++speakToken;
   const { ricardo, interpreter, mood } = splitSpoken(text);
-  if (settings.voice === "off" || !ricardo) return { ready: Promise.resolve(), done: Promise.resolve(false) };
+  if (window.RicardoFace) window.RicardoFace.setMood(mood);
+  if (settings.voice === "off" || !ricardo){ if (ricardo) mimeWords(ricardo); return { ready: Promise.resolve(), done: Promise.resolve(false) }; }
   const segs = chunkSpeech(ricardo).map(t => ({ text: t, interp: false }));
   if (interpreter && settings.interpVoice) segs.push({ text: interpreter, interp: true });
   if (settings.voice === "natural" && voiceKey()) segs.forEach(s => s.audio = s.interp
@@ -1114,6 +1182,7 @@ function stopSpeaking(){
   speakToken++;
   if (curSource){ try { curSource.stop(); } catch(e){} curSource = null; }
   if ("speechSynthesis" in window) speechSynthesis.cancel();
+  if (window.RicardoFace) window.RicardoFace.setFakeTalk(false);
   if (document.querySelector(".chat-head .avatar")) setSpeaking(false);
 }
 
@@ -1136,11 +1205,12 @@ if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, recOn = false, recBase = "";
 function toggleMic(){ if (recOn) stopMic(); else startMic(); }
-function startMic(){
+// ptt: push-to-talk (Space held). It keeps listening through pauses and always sends on release.
+function startMic(ptt){
   if (!SR){ addNote("Speech input needs Chrome or Edge. You can still type.", true); return; }
   if (recOn || S.ended) return;
   stopSpeaking(); ensureAudio();
-  rec = new SR(); rec.lang = settings.sttLang; rec.interimResults = true; rec.continuous = false;
+  rec = new SR(); rec.lang = settings.sttLang; rec.interimResults = true; rec.continuous = !!ptt;
   recBase = $("input").value ? $("input").value.trim() + " " : "";
   let finalText = "";
   rec.onresult = (e) => {
@@ -1148,11 +1218,54 @@ function startMic(){
     for (let i = 0; i < e.results.length; i++){ const r = e.results[i]; if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
     $("input").value = recBase + finalText + interim; autoGrow();
   };
-  rec.onerror = (e) => { if (e.error === "not-allowed") addNote("Microphone permission was blocked. Allow it in the browser's address bar.", true); };
-  rec.onend = () => { recOn = false; $("btnMic").classList.remove("rec"); if (settings.autoSend && finalText.trim()) send(); };
+  rec.onerror = (e) => {
+    if (e.error === "not-allowed") addNote("Microphone permission was blocked. Allow it in the browser's address bar.", true);
+    else if (e.error === "audio-capture") addNote("No microphone was found. Check that one is plugged in, or type instead.", true);
+  };
+  rec.onend = () => {
+    recOn = false; $("btnMic").classList.remove("rec");
+    if (window.RicardoFace) window.RicardoFace.setListening(false);
+    refreshPtt();
+    const said = $("input").value.trim() !== recBase.trim();
+    if (said && (ptt || settings.autoSend)) send();
+  };
   rec.start(); recOn = true; $("btnMic").classList.add("rec");
+  if (window.RicardoFace) window.RicardoFace.setListening(true);
+  refreshPtt();
 }
 function stopMic(){ if (rec && recOn){ try { rec.stop(); } catch(e){} } }
+
+/* ---------- push-to-talk: hold Space ---------- */
+let pttHeld = false;
+function pttAllowed(e){
+  if (!$("sim").classList.contains("active") || S.ended || $("settings").classList.contains("open")) return false;
+  const t = e.target;
+  return !(t && (t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && t.type !== "checkbox") || t.isContentEditable));
+}
+document.addEventListener("keydown", e => {
+  if (e.code !== "Space" || !pttAllowed(e)) return;
+  e.preventDefault();                       // no page scroll, no button "click"
+  if (e.repeat || pttHeld) return;
+  if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
+  if (S.busy) { flashPtt("Wait for Ricardo to answer…"); return; }
+  pttHeld = true; startMic(true);
+});
+document.addEventListener("keyup", e => {
+  if (e.code !== "Space" || !pttHeld) return;
+  e.preventDefault(); pttHeld = false;
+  setTimeout(stopMic, 250);                 // catch the last word
+});
+window.addEventListener("blur", () => { if (pttHeld){ pttHeld = false; stopMic(); } });
+
+let pttFlash = 0;
+function flashPtt(msg){ pttFlash = Date.now() + 1500; $("ptt").textContent = msg; $("ptt").className = "ptt busy"; setTimeout(refreshPtt, 1600); }
+function refreshPtt(){
+  const p = $("ptt"); if (!p || Date.now() < pttFlash) return;
+  if (recOn){ p.className = "ptt rec"; p.textContent = pttHeld ? "Listening… let go of Space to send" : "Listening…"; }
+  else if (S.busy){ p.className = "ptt busy"; p.textContent = "Ricardo is thinking…"; }
+  else if (isSpeaking){ p.className = "ptt speaking"; p.innerHTML = "Ricardo is talking · hold <kbd>Space</kbd> to cut in"; }
+  else { p.className = "ptt"; p.innerHTML = SR ? "<kbd>Space</kbd> Hold to talk" : "Type below to talk (voice input needs Chrome or Edge)"; }
+}
 
 /* ---------- settings UI ---------- */
 function fillSettingsForm(){
@@ -1162,7 +1275,7 @@ function fillSettingsForm(){
   $("sBase").value = settings.base; $("sModel").value = settings.model; $("sEffort").value = settings.effort; $("sKey").value = settings.key;
   $("sVoiceName").innerHTML = VOICES.map(([n, d]) => '<option value="' + n + '">' + n + ' (' + d + ')</option>').join("");
   $("sVoice").value = settings.voice; $("sVoiceName").value = settings.voiceName; $("sVoiceKey").value = settings.voiceKey;
-  $("sInterpVoice").checked = settings.interpVoice; $("sHandsFree").checked = settings.handsFree;
+  $("sInterpVoice").checked = settings.interpVoice; $("sHandsFree").checked = settings.handsFree; $("sFace").checked = settings.face;
   $("sAutoSend").checked = settings.autoSend; $("sSttLang").value = settings.sttLang;
   $("sFac").checked = settings.fac; $("sNotes").value = settings.notes; $("sMinutes").value = settings.minutes;
   providerUI(); $("testOut").textContent = "";
@@ -1182,7 +1295,7 @@ function readForm(){
   return Object.assign({}, settings, {
     provider: $("sProvider").value, base: $("sBase").value.trim(), model: $("sModel").value.trim(), effort: $("sEffort").value,
     key: $("sKey").value.trim(), voice: $("sVoice").value, voiceName: $("sVoiceName").value, voiceKey: $("sVoiceKey").value.trim(),
-    interpVoice: $("sInterpVoice").checked, handsFree: $("sHandsFree").checked, autoSend: $("sAutoSend").checked, sttLang: $("sSttLang").value,
+    interpVoice: $("sInterpVoice").checked, handsFree: $("sHandsFree").checked, face: $("sFace").checked, autoSend: $("sAutoSend").checked, sttLang: $("sSttLang").value,
     fac: $("sFac").checked, notes: $("sNotes").value, minutes: Math.max(5, Math.min(60, parseInt($("sMinutes").value, 10) || 15))
   });
 }
@@ -1226,7 +1339,7 @@ $("btnTest").onclick = async () => {
 };
 $("btnSaveSet").onclick = () => {
   settings = readForm(); settings.keys = Object.assign({}, settings.keys, { [settings.provider]: settings.key });
-  geminiModels = null; saveSettings(); closeSettings(); refreshStatus(); renderFac();
+  geminiModels = null; saveSettings(); closeSettings(); refreshStatus(); renderFac(); initFace();
 };
 $("btnCancelSet").onclick = closeSettings;
 $("settings").addEventListener("click", e => { if (e.target.id === "settings") closeSettings(); });
@@ -1245,7 +1358,10 @@ function refreshStatus(){
 /* ---------- wiring ---------- */
 function autoGrow(){ const t = $("input"); t.style.height = "auto"; t.style.height = Math.min(160, t.scrollHeight) + "px"; }
 $("input").addEventListener("input", autoGrow);
-$("input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); } });
+$("input").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+  if (e.key === "Escape"){ e.preventDefault(); $("input").blur(); }   // back to hold-Space-to-talk
+});
 $("btnSend").onclick = send;
 $("btnMic").onclick = toggleMic;
 $("btnEnd").onclick = () => { if (confirm("End the scenario and go to the debrief?")) endScenario(); };
@@ -1259,7 +1375,7 @@ $("chips").querySelectorAll(".chip").forEach(b => b.onclick = () => {
 $("tReport").innerHTML = '<h3>Nursing report</h3>' + [...document.querySelectorAll("#prebrief .report p")].map(p => "<p>" + p.innerHTML + "</p>").join("");
 window.addEventListener("beforeunload", e => { if (S.startedAt && !S.ended && S.msgs.length > 2){ e.preventDefault(); e.returnValue = ""; } });
 
-refreshStatus(); renderFac();
+refreshStatus(); renderFac(); initFace();
 </script>
 </body>
 </html>
