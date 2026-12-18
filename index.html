@@ -617,7 +617,8 @@ async function geminiAuto(){
   const fallback = ["gemini-flash-latest", "gemini-flash-lite-latest"];
   try {
     const listUrl = settings.base.replace(/\/+$/,"").replace(/\/openai$/,"") + "/models?pageSize=1000";
-    const r = await fetch(listUrl, { headers: { "x-goog-api-key": settings.key } });
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10000);
+    const r = await fetch(listUrl, { headers: { "x-goog-api-key": settings.key }, signal: ctl.signal }).finally(() => clearTimeout(t));
     if (!r.ok) return fallback;
     const names = ((await r.json()).models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
@@ -636,10 +637,11 @@ const OPENROUTER_FREE = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "nvi
 
 /* ---------- LLM call (OpenAI-compatible) ---------- */
 let lastModel = "";
-async function callLLM(messages){
+async function callLLM(messages, opts = {}){
+  const status = opts.onStatus || (() => {}), limitMs = opts.timeout || 120000;
   const url = settings.base.replace(/\/+$/,"") + "/chat/completions";
   let candidates = [settings.model];
-  if (settings.provider === "gemini" && (!settings.model || settings.model === "auto")) candidates = await geminiAuto();
+  if (settings.provider === "gemini" && (!settings.model || settings.model === "auto")){ status("Finding the newest Gemini model…"); candidates = await geminiAuto(); }
   const body = { model: candidates[0], messages };
   if (settings.provider === "openrouter" && /:free$/.test(settings.model))
     body.models = [settings.model, ...OPENROUTER_FREE.filter(m => m !== settings.model)].slice(0, 3);
@@ -649,7 +651,8 @@ async function callLLM(messages){
   if (settings.provider === "openrouter"){ headers["X-Title"] = "CARE-AI Simulation"; }
 
   async function post(b){
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 120000);
+    status("Asking " + b.model + "…");
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), limitMs);
     try { return await fetch(url, { method: "POST", headers, body: JSON.stringify(b), signal: ctl.signal }); }
     finally { clearTimeout(t); }
   }
@@ -662,7 +665,7 @@ async function callLLM(messages){
       if (!res.ok && res.status === 400 && body.reasoning_effort){ delete body.reasoning_effort; res = await post(body); }
     }
   } catch(e){
-    if (e.name === "AbortError") throw new Error("The AI took too long to answer. Try again.");
+    if (e.name === "AbortError") throw new Error(body.model + " took longer than " + Math.round(limitMs/1000) + " seconds to answer. It may be overloaded: try again, or pick another model or provider in Settings.");
     throw new Error(settings.provider === "ollama"
       ? "Couldn't reach Ollama. Is it running, and is OLLAMA_ORIGINS set to * ?"
       : "Couldn't reach the AI service. Check your internet connection and the API address in Settings.");
@@ -1029,12 +1032,18 @@ $("sProvider").onchange = () => {
 };
 $("btnTest").onclick = async () => {
   const saved = settings; settings = readForm(); geminiModels = null;
-  $("testOut").textContent = "Testing…"; $("testOut").style.color = "";
+  const out = $("testOut"), t0 = Date.now(); let step = "Testing…";
+  out.style.color = ""; out.textContent = step;
+  const tick = setInterval(() => { out.textContent = step + " (" + Math.round((Date.now() - t0) / 1000) + "s)"; }, 1000);
+  $("btnTest").disabled = true;
   try {
-    const r = await callLLM([{ role: "user", content: "Reply with the single word: ready" }]);
-    $("testOut").textContent = "Connected. The model replied: " + r.slice(0, 40); $("testOut").style.color = "var(--good)";
-  } catch(e){ $("testOut").textContent = e.message; $("testOut").style.color = "var(--bad)"; }
-  finally { settings = saved; geminiModels = null; }
+    const r = await callLLM([{ role: "user", content: "Reply with the single word: ready" }],
+      { timeout: 30000, onStatus: s => { step = s; out.textContent = s; } });
+    clearInterval(tick);
+    out.textContent = "Connected to " + lastModel + " in " + ((Date.now() - t0) / 1000).toFixed(1) + "s. Reply: " + (r.slice(0, 40) || "(empty)");
+    out.style.color = "var(--good)";
+  } catch(e){ clearInterval(tick); out.textContent = e.message; out.style.color = "var(--bad)"; }
+  finally { settings = saved; geminiModels = null; $("btnTest").disabled = false; }
 };
 $("btnSaveSet").onclick = () => {
   settings = readForm(); settings.keys = Object.assign({}, settings.keys, { [settings.provider]: settings.key });
