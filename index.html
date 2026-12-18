@@ -232,7 +232,7 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
       <button data-tab="tReport" class="on">Report</button>
       <button data-tab="tChart">Assessment</button>
       <button data-tab="tLabs">Labs</button>
-      <button data-tab="tMar">MAR &amp; orders</button>
+      <button data-tab="tMar">MAR</button>
       <button data-tab="tOnc">Oncology</button>
       <button data-tab="tFac" id="facTabBtn" style="display:none">Facilitator</button>
     </div>
@@ -246,6 +246,7 @@ details summary{cursor:pointer;color:var(--accent-dark);font-weight:600}
       </table>
       <h3>Patient</h3>
       <table class="t">
+        <tr><th>ID band</th><td>Ricardo Costa · DOB 14 March 1974</td></tr>
         <tr><th>Height / weight</th><td>178 cm / 72 kg (usual 81 kg nine months ago); BMI 22.7</td></tr>
         <tr><th>Allergies / code</th><td>NKDA · Full code</td></tr>
         <tr><th>History</th><td>Type 2 diabetes (6 yrs), hypertension, hyperlipidemia, GERD, cancer-associated weight loss. Appendectomy at 19; implanted port 7 months ago.</td></tr>
@@ -384,8 +385,8 @@ const PRESETS = {
     label: "Google Gemini: free (most generous free tier)",
     base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "auto", effort: "low", needsKey: true,
     steps: ['Go to <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with any Google account.',
-            'Click <b>Create API key</b> and copy it (it starts with <b>AIza</b>). No card needed.',
-            'Paste it below. Leave Model as <b>auto</b>: the app picks the newest free Gemini Flash model by itself.']
+            'Click <b>Create API key</b> and copy it (it starts with <b>AQ.</b> or <b>AIza</b>). No card needed.',
+            'Paste it below. Leave Model as <b>auto</b>: the app picks a fast free Gemini model and switches if one is busy.']
   },
   groq: {
     label: "Groq: free open model (OpenAI gpt-oss-120b)",
@@ -474,7 +475,7 @@ The FIRST time the nurse asks a general question about how he is or how he feels
 After that he minimizes symptoms at first ("just a little sore", "fine, fine") and gives real detail only to specific follow-up questions.
 
 === FIXED CLINICAL FACTS (never invent results, diagnoses, events or orders beyond these) ===
-Identity: 52, he/him. Latino, born in Córdoba, Argentina; moved to California for graduate study at 25. Stanford anthropology professor, on sabbatical; studies community memory and migration; six months of data collection left in Argentina. Lives alone in a one-story home in Palo Alto. Widowed: wife Isabel died of breast cancer three years ago. Daughter Lucía, 29, investigative journalist in Madrid. Father (a schoolteacher) died at 76 of a heart attack; mother (worked in a library), 78, hypertension, lives in Córdoba.
+Identity: 52, he/him, date of birth 14 March 1974 (the name and date on his ID band). Latino, born in Córdoba, Argentina; moved to California for graduate study at 25. Stanford anthropology professor, on sabbatical; studies community memory and migration; six months of data collection left in Argentina. Lives alone in a one-story home in Palo Alto. Widowed: wife Isabel died of breast cancer three years ago. Daughter Lucía, 29, investigative journalist in Madrid. Father (a schoolteacher) died at 76 of a heart attack; mother (worked in a library), 78, hypertension, lives in Córdoba.
 Illness: Nine months ago, early satiety, appetite change and 9 kg weight loss led to diagnosis of locally advanced stage III pancreatic ductal adenocarcinoma. He chose to defer surgery to finish three months of fieldwork in Argentina. About three months of chemotherapy before surgery (gemcitabine and nab-paclitaxel); gas and occasional diarrhea; some treatment breaks. Four days ago: robotic-assisted Whipple (pancreaticoduodenectomy) with vascular reconstruction. On day one after surgery he was told it went well. Today the oncologist (a woman he trusts and wants to please) reviewed pathology: 3 cm tumor, no lymph nodes involved, margins "unclear" near the blood vessels, CA 19-9 62, stable. She proposed: restart the same chemotherapy when recovered, for six months total including what he already had; maybe short-course stereotactic radiation in six weeks if his weight is stable and the tumor board agrees; see a dietitian. He heard the reassuring parts and did not grasp the uncertainty about the margins or what the marker does and does not mean.
 Other history: type 2 diabetes (6 years), high blood pressure, high cholesterol, reflux. Appendectomy at 19. Port placed 7 months ago. Never smoked; occasional wine before, none during treatment; no drugs. No drug allergies. Full code. Independent and active before cancer; drove and walked a lot.
 Right now (POD 4): incisional pain 3/10 at rest, 5/10 when moving or coughing; intermittent nausea 3/10; gassy and a bit bloated; one loose stool yesterday, none today; eating about half of small meals; no vomiting; mild on-and-off headache 2/10; slept about 4 hours, restless, mind racing at night; tired walking the hallway, needs someone nearby, no dizziness, no falls. Passing urine fine. Weight 72 kg, used to be 81. He is alert and thinking clearly. He has no fever, bleeding, shortness of breath, chest pain or severe pain, and nothing acute happens in this scenario.
@@ -610,11 +611,15 @@ function clock(ms){ const t = Math.max(0, Math.round(ms/1000)); return String(Ma
 function elapsed(){ return S.startedAt ? Date.now() - S.startedAt : 0; }
 function isConfigured(){ return !!(settings.base && settings.model && (!PRESETS[settings.provider]?.needsKey || settings.key)); }
 
-/* ---------- Gemini "auto": pick the newest stable Flash model this key can use ---------- */
-let geminiModels = null; // ranked list, cached per page load
+/* ---------- Gemini "auto": an ordered list of free Flash models to try ----------
+   Measured Dec 2026 on the free tier: the Flash-Lite models answer in about half a second, while the
+   newest full Flash models were overloaded (17-45 s, or "high demand" errors). Chat needs snappy
+   replies, so Flash-Lite goes first and a full Flash model is the fallback. Whichever model answers
+   is moved to the front for the rest of the session. */
+let geminiModels = null; // ordered list, cached per page load
 async function geminiAuto(){
   if (geminiModels) return geminiModels;
-  const fallback = ["gemini-flash-latest", "gemini-flash-lite-latest"];
+  const fallback = ["gemini-flash-lite-latest", "gemini-flash-latest"];
   try {
     const listUrl = settings.base.replace(/\/+$/,"").replace(/\/openai$/,"") + "/models?pageSize=1000";
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10000);
@@ -622,12 +627,14 @@ async function geminiAuto(){
     if (!r.ok) return fallback;
     const names = ((await r.json()).models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
-      .map(m => m.name.replace(/^models\//, ""))
-      .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !/(image|tts|live|audio|embed|thinking|exp|robotics|computer|native|learnlm)/.test(n));
+      .map(m => m.name.replace(/^models\//, ""));
     const ver = n => parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
-    const score = n => ver(n) * 100 - (/preview/.test(n) ? 60 : 0) - (/lite/.test(n) ? 30 : 0) - (/-\d{3}$/.test(n) ? 1 : 0);
-    names.sort((a, b) => score(b) - score(a));
-    geminiModels = names.length ? names.slice(0, 3) : fallback;
+    const usable = names.filter(n => /^gemini-\d/.test(n) && /flash/.test(n) && ver(n) >= 3 && !/preview/.test(n) &&
+      !/(image|tts|live|audio|embed|thinking|exp|robotics|computer|native|learnlm|omni)/.test(n)).sort((a, b) => ver(b) - ver(a));
+    const has = n => names.includes(n) ? [n] : [];
+    const list = [...has("gemini-flash-lite-latest"), ...usable.filter(n => /lite/.test(n)).slice(0, 1),
+                  ...has("gemini-flash-latest"), ...usable.filter(n => !/lite/.test(n)).slice(0, 1)];
+    geminiModels = list.length ? [...new Set(list)] : fallback;
   } catch(e){ return fallback; }
   return geminiModels;
 }
@@ -637,11 +644,13 @@ const OPENROUTER_FREE = ["z-ai/glm-5.3:free", "google/gemma-4-31b-it:free", "nvi
 
 /* ---------- LLM call (OpenAI-compatible) ---------- */
 let lastModel = "";
+// opts.timeout is per attempt. With several models to try, a slow one is abandoned sooner so the next can answer.
 async function callLLM(messages, opts = {}){
-  const status = opts.onStatus || (() => {}), limitMs = opts.timeout || 120000;
+  const status = opts.onStatus || (() => {});
   const url = settings.base.replace(/\/+$/,"") + "/chat/completions";
   let candidates = [settings.model];
-  if (settings.provider === "gemini" && (!settings.model || settings.model === "auto")){ status("Finding the newest Gemini model…"); candidates = await geminiAuto(); }
+  if (settings.provider === "gemini" && (!settings.model || settings.model === "auto")){ status("Finding a fast Gemini model…"); candidates = await geminiAuto(); }
+  const limitMs = opts.timeout || (candidates.length > 1 ? 25000 : 120000);
   const body = { model: candidates[0], messages };
   if (settings.provider === "openrouter" && /:free$/.test(settings.model))
     body.models = [settings.model, ...OPENROUTER_FREE.filter(m => m !== settings.model)].slice(0, 3);
@@ -657,18 +666,24 @@ async function callLLM(messages, opts = {}){
     finally { clearTimeout(t); }
   }
   let res;
-  try {
-    res = await post(body);
-    if (!res.ok && res.status === 400 && body.reasoning_effort){ delete body.reasoning_effort; res = await post(body); }
-    for (let i = 1; !res.ok && (res.status === 429 || res.status === 404 || res.status === 503) && i < candidates.length; i++){
-      body.model = candidates[i]; res = await post(body);
+  for (let i = 0; ; i++){
+    body.model = candidates[i];
+    const more = i + 1 < candidates.length;
+    try {
+      res = await post(body);
       if (!res.ok && res.status === 400 && body.reasoning_effort){ delete body.reasoning_effort; res = await post(body); }
+    } catch(e){
+      if (e.name === "AbortError"){
+        if (more) continue; // too slow: try the next model
+        throw new Error(body.model + " took longer than " + Math.round(limitMs/1000) + " seconds to answer. It may be overloaded: try again, or pick another model or provider in Settings.");
+      }
+      throw new Error(settings.provider === "ollama"
+        ? "Couldn't reach Ollama. Is it running, and is OLLAMA_ORIGINS set to * ?"
+        : "Couldn't reach the AI service. Check your internet connection and the API address in Settings.");
     }
-  } catch(e){
-    if (e.name === "AbortError") throw new Error(body.model + " took longer than " + Math.round(limitMs/1000) + " seconds to answer. It may be overloaded: try again, or pick another model or provider in Settings.");
-    throw new Error(settings.provider === "ollama"
-      ? "Couldn't reach Ollama. Is it running, and is OLLAMA_ORIGINS set to * ?"
-      : "Couldn't reach the AI service. Check your internet connection and the API address in Settings.");
+    if (!res.ok && more && [404, 429, 500, 503].includes(res.status)) continue; // overloaded or unavailable: next model
+    if (res.ok && i > 0 && candidates === geminiModels){ geminiModels = [candidates[i], ...candidates.filter((_, j) => j !== i)]; }
+    break;
   }
   if (!res.ok){
     let detail = ""; try { const j = await res.json(); detail = j.error?.message || JSON.stringify(j).slice(0,200); } catch(e){}
@@ -687,14 +702,18 @@ async function callLLM(messages, opts = {}){
 }
 
 // Explains a rejected key: the most common causes are a key from another provider or a partial copy.
-const KEY_PREFIX = { gemini: ["AIza", "Google Gemini"], groq: ["gsk_", "Groq"], openrouter: ["sk-or-", "OpenRouter"], openai: ["sk-", "OpenAI"] };
+// [pattern, provider name, how the prefix is described]. Checked in this order, so sk-or- is tested before sk-.
+const KEY_PREFIX = {
+  gemini: [/^(AIza|AQ\.)/, "Google Gemini", "AQ. or AIza"], groq: [/^gsk_/, "Groq", "gsk_"],
+  openrouter: [/^sk-or-/, "OpenRouter", "sk-or-"], openai: [/^sk-/, "OpenAI", "sk-"]
+};
 function keyHint(){
   const k = settings.key || "", p = KEY_PREFIX[settings.provider];
   if (/\s/.test(k)) return " The key contains a space or line break. Copy it again.";
-  const kind = k.startsWith("AIza") ? "gemini" : k.startsWith("gsk_") ? "groq" : k.startsWith("sk-or-") ? "openrouter" : k.startsWith("sk-") ? "openai" : "";
+  const kind = Object.keys(KEY_PREFIX).find(prov => KEY_PREFIX[prov][0].test(k)) || "";
   if (kind && kind !== settings.provider && settings.provider !== "custom")
     return " This looks like a " + KEY_PREFIX[kind][1] + " key, but the provider is set to " + (p ? p[1] : settings.provider) + ". Change the provider in Settings.";
-  if (p && !k.startsWith(p[0])) return " " + p[1] + " keys start with " + p[0] + ". This one doesn't, so it may be from another site or only partly copied.";
+  if (p && !p[0].test(k)) return " " + p[1] + " keys start with " + p[2] + ". This one doesn't, so it may be from another site or only partly copied.";
   if (settings.provider === "groq" && k.length < 50) return " The key looks too short. It may have been cut off when copying. Create a new key and use the copy button.";
   return " Create a new key and paste it again using the copy button.";
 }
@@ -875,7 +894,7 @@ async function runDebrief(){
   const user = "Encounter length: " + clock(S.msgs[S.msgs.length-1].at) + " (target " + settings.minutes + " min).\n" +
     "Deepest disclosure layer reached: " + LAYERS[S.level-1] + ". Items disclosed: " + ([...S.disclosed].join(", ") || "none") + ".\n\nTRANSCRIPT\n" + transcriptText();
   let raw;
-  try { raw = await callLLM([{ role: "system", content: sys }, { role: "user", content: user }]); }
+  try { raw = await callLLM([{ role: "system", content: sys }, { role: "user", content: user }], { timeout: 60000 }); }
   catch(e){
     out.innerHTML = '<div class="card"><h2>Debrief could not be generated</h2><p class="note err" style="text-align:left">' + esc(e.message) + '</p>' +
       '<button class="btn" id="dRetry">Try again</button> <button class="btn ghost" id="dDl">Download transcript</button></div>';
@@ -1038,7 +1057,7 @@ $("btnTest").onclick = async () => {
   $("btnTest").disabled = true;
   try {
     const r = await callLLM([{ role: "user", content: "Reply with the single word: ready" }],
-      { timeout: 30000, onStatus: s => { step = s; out.textContent = s; } });
+      { timeout: 20000, onStatus: s => { step = s; out.textContent = s; } });
     clearInterval(tick);
     out.textContent = "Connected to " + lastModel + " in " + ((Date.now() - t0) / 1000).toFixed(1) + "s. Reply: " + (r.slice(0, 40) || "(empty)");
     out.style.color = "var(--good)";
