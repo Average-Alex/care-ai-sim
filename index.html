@@ -396,9 +396,9 @@ const PRESETS = {
   },
   openrouter: {
     label: "OpenRouter: many open models (Llama, Qwen, gpt-oss…)",
-    base: "https://openrouter.ai/api/v1", model: "openai/gpt-oss-120b", effort: "", needsKey: true,
-    steps: ['Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>.',
-            'Pick any model from <a href="https://openrouter.ai/models" target="_blank" rel="noopener">openrouter.ai/models</a> and paste its id into Model. Ids ending in <b>:free</b> cost nothing.']
+    base: "https://openrouter.ai/api/v1", model: "z-ai/glm-5.3:free", effort: "", needsKey: true,
+    steps: ['Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a> (keys start with <b>sk-or-</b>).',
+            'The model is set to the free open model <b>z-ai/glm-5.3:free</b>. If it is busy, try <b>google/gemma-4-31b-it:free</b>. Models ending in <b>:free</b> cost nothing but have a daily request limit.']
   },
   ollama: {
     label: "Ollama: open model on this computer (offline, private)",
@@ -629,7 +629,8 @@ async function callLLM(messages){
   }
   if (!res.ok){
     let detail = ""; try { const j = await res.json(); detail = j.error?.message || JSON.stringify(j).slice(0,200); } catch(e){}
-    const msg = { 401: "The API key was rejected. Check it in Settings.", 403: "This key isn't allowed to use that model.",
+    const msg = { 401: "The API key was rejected. Check it in Settings.",
+                  402: "This model needs credit on your account. Pick a free model (its name ends in :free) in Settings.", 403: "This key isn't allowed to use that model.",
                   404: "Model not found. Check the model name in Settings.", 429: "Rate limit reached (common on free tiers). Wait a minute, then retry." }[res.status];
     throw new Error((msg || ("The AI service returned an error (" + res.status + ").")) + (res.status === 401 ? keyHint() : "") + (detail ? " Details: " + detail : ""));
   }

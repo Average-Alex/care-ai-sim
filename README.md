@@ -20,6 +20,7 @@ Open **Settings** in the app and choose a provider:
 
 - **Groq** (free): OpenAI's open model `openai/gpt-oss-120b`. Get a key at https://console.groq.com/keys
 - **OpenAI**: GPT-6 (`gpt-6-astra`). Needs a paid API key.
-- **OpenRouter**, **Ollama** (local), or any OpenAI-compatible API.
+- **OpenRouter** (free models such as `z-ai/glm-5.3:free`). Get a key at https://openrouter.ai/keys
+- **Ollama** (local), or any OpenAI-compatible API.
 
 Keys are saved only in your own browser's local storage. They are never stored in this repository.
