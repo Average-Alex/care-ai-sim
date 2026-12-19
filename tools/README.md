@@ -6,3 +6,7 @@
 4. Model: `node build_glb.mjs m05raw.glb <web texture folder> ../assets/ricardo.glb` (needs `@gltf-transform/core` and `@gltf-transform/functions`).
 
 5. Animations: convert the Rocketbox `Assets/Animations/all_animations_max_motextr_static/m_*.max.fbx` files listed in `build_anims.mjs` with `FBX2glTF --binary --anim-framerate bake30 -i <file> -o raw_<name>`, then `node build_anims.mjs ../assets/ricardo.glb <folder with raw_*.glb> ../assets/anims.glb`.
+
+# Previewing the face
+
+Serve the repository (`python -m http.server 8000`) and open http://localhost:8000/tools/face-preview.html to try every emotion and gesture (cough, sneeze, sniff, ...) on their own. Click once first so the sounds can play.

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ricardo face preview</title>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module" src="../assets/face.js"></script>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; display: flex; height: 100vh; background: #222; color: #eee; }
+  #face { flex: 1; position: relative; }
+  #face canvas { width: 100%; height: 100%; display: block; }
+  #panel { width: 260px; padding: 12px; overflow: auto; background: #2c2c2c; }
+  #panel h3 { margin: 12px 0 6px; font-size: 13px; text-transform: uppercase; opacity: .7; }
+  button { margin: 2px; padding: 4px 8px; background: #444; color: #eee; border: 1px solid #555; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #555; }
+  body.shot #panel { display: none; }
+</style>
+</head>
+<body>
+<div id="face"></div>
+<div id="panel">
+  <div>Serve the folder (python -m http.server) and open /tools/face-preview.html. Click once first so sounds can play.</div>
+  <h3>Emotion</h3><div id="emotions"></div>
+  <label>Intensity <input id="inten" type="range" min="0.15" max="1" step="0.05" value="0.8"></label>
+  <h3>Gesture</h3><div id="gestures"></div>
+  <h3>Speech</h3>
+  <button id="say">Say a test line</button>
+</div>
+<script type="module">
+  // URL parameters, for headless screenshots: ?shot=1&emotion=pain&i=0.9&gesture=cough&delay=1
+  const q = new URLSearchParams(location.search);
+  if (q.get("shot")) document.body.classList.add("shot");
+  if (q.get("h")) Object.assign(document.getElementById("face").style, { flex: "none", width: (q.get("w") || 900) + "px", height: q.get("h") + "px" });
+  const go = () => {
+    const F = window.RicardoFace;
+    F.init(document.getElementById("face"), { quality: q.get("quality") || "high" }).then(() => {
+      for (const e of F.emotionNames()) {
+        const b = document.createElement("button"); b.textContent = e;
+        b.onclick = () => F.setEmotion(e, +document.getElementById("inten").value);
+        document.getElementById("emotions").appendChild(b);
+      }
+      for (const g of F.gestureNames()) {
+        const b = document.createElement("button"); b.textContent = g;
+        b.onclick = () => { ensureAudio(); F.gesture(g); };
+        document.getElementById("gestures").appendChild(b);
+      }
+      document.getElementById("say").onclick = () => F.speakEstimated({ text: "Honestly, I'm a bit worried about the pain. It comes and goes, but tonight it was worse." });
+      if (q.get("emotion")) F.setEmotion(q.get("emotion"), +(q.get("i") || 0.8));
+      if (q.get("gesture")) setTimeout(() => F.gesture(q.get("gesture")), +(q.get("delay") || 0.5) * 1000);
+      if (q.get("talk")) F.speakEstimated({ text: "Honestly, I'm a bit worried about the pain. It comes and goes, but tonight it was worse, much worse than before." });
+    });
+  };
+  let audio = null;
+  function ensureAudio() {
+    if (audio) return;
+    audio = new AudioContext();
+    const an = audio.createAnalyser(); an.connect(audio.destination);
+    window.RicardoFace.setAnalyser(an);
+  }
+  document.addEventListener("pointerdown", ensureAudio, { once: true });
+  if (window.RicardoFace) go(); else window.addEventListener("ricardo-face-module", go, { once: true });
+</script>
+</body>
+</html>
